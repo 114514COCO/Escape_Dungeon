@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: escape-dungeon
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # 遊戲狀態存在記憶體中，必須只用 1 個 worker（以 threads 處理並行請求）
+    startCommand: gunicorn app:app --workers 1 --threads 4 --bind 0.0.0.0:$PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9

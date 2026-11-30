@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>逃離地宮</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23f7c91d'/%3E%3Ctext x='8' y='13' font-size='13' text-anchor='middle' font-family='monospace' fill='%23231815'%3E?%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div id="app">
+
+  <!-- 1. 開始畫面 -->
+  <section id="screen-start" class="screen active" data-screen="start">
+    <div class="title-scene">
+      <div class="clouds"></div>
+      <div class="title-box">
+        <h1 class="logo">逃離地宮</h1>
+        <p class="logo-sub">ESCAPE THE DUNGEON</p>
+        <p class="tagline">擲骰、攀藤、鑽管道——比誰先抵達遠方的城堡！</p>
+        <div class="title-actions">
+          <button class="btn big" id="btn-start" type="button">開始遊戲</button>
+          <button class="btn" id="btn-rules" type="button">遊戲規則</button>
+        </div>
+      </div>
+      <div class="title-cast" id="title-cast"></div>
+      <div class="title-ground"></div>
+    </div>
+  </section>
+
+  <!-- 2. 玩家人數選擇 -->
+  <section id="screen-count" class="screen" data-screen="count">
+    <div class="menu-card panel">
+      <h2>選擇玩家人數</h2>
+      <p class="muted">同一台電腦，大家輪流操作（2～4 人）。</p>
+      <div class="count-row" id="count-row"></div>
+      <div class="menu-actions"><button class="btn small" id="btn-count-back" type="button">← 返回</button></div>
+    </div>
+  </section>
+
+  <!-- 3. 角色選擇 -->
+  <section id="screen-chars" class="screen" data-screen="chars">
+    <div class="menu-card panel wide">
+      <h2>選擇角色</h2>
+      <p class="muted">每位玩家選一名不同的冒險者（點選已被選走的角色會與對方交換）。角色只是棋子，不影響規則。</p>
+      <div id="char-rows"></div>
+      <div class="menu-actions">
+        <button class="btn small" id="btn-chars-back" type="button">← 返回</button>
+        <button class="btn big" id="btn-begin" type="button">開始冒險！</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. 遊戲畫面 -->
+  <section id="screen-game" class="screen" data-screen="game">
+    <header class="topbar">
+      <div class="brand">逃離地宮</div>
+      <div class="badge" id="round-badge">第 1 回合</div>
+      <div class="badge turn" id="turn-chip"></div>
+      <div class="badge muted-badge" id="refresh-info"></div>
+      <div class="spacer"></div>
+      <button class="btn tiny" id="btn-rules-game" type="button">規則</button>
+      <button class="btn tiny" id="btn-restart" type="button">重新開始</button>
+      <button class="btn tiny" id="btn-menu" type="button">主選單</button>
+    </header>
+
+    <div class="game-layout">
+      <div class="board-area">
+        <div id="board" aria-label="遊戲棋盤"></div>
+        <div class="legend" id="legend"></div>
+      </div>
+
+      <aside class="side">
+        <div class="panel" id="turn-panel">
+          <div class="turn-who" id="turn-who"></div>
+          <div class="dice-row">
+            <div class="dice" id="dice" aria-label="骰子"></div>
+            <div class="dice-info">
+              <div id="dice-text" class="dice-text">按下「擲骰」開始你的回合</div>
+              <div id="dice-sub" class="dice-sub"></div>
+            </div>
+          </div>
+          <div class="turn-actions">
+            <button class="btn big" id="btn-roll" type="button">擲骰</button>
+            <button class="btn big next" id="btn-next" type="button" hidden>下一位玩家 ▶</button>
+          </div>
+          <p class="hint" id="turn-hint"></p>
+        </div>
+
+        <div class="panel" id="item-panel" hidden>
+          <h3>要使用道具嗎？</h3>
+          <div class="energy-box">
+            <div class="energy-line"><span>目前能量</span><b id="energy-now">0</b>
+              <span class="muted">進度 <b id="energy-prog">0</b>/9</span></div>
+            <div class="meter" id="energy-meter"></div>
+            <div class="energy-preview" id="energy-preview"></div>
+          </div>
+          <div class="item-grid" id="item-grid"></div>
+          <button class="btn wide-btn" id="btn-skip" type="button">不使用道具，直接移動</button>
+        </div>
+
+        <div class="panel" id="players-panel"></div>
+
+        <div class="panel grow" id="log-panel">
+          <h3>事件訊息</h3>
+          <div class="log" id="log"></div>
+        </div>
+      </aside>
+    </div>
+
+    <div id="debug-panel" class="debug-panel" hidden>
+      <b>開發者工具</b>
+      <button class="btn tiny" id="dbg-boost" type="button">全員 +10 能量與全套道具（跳過回合）</button>
+      <span>位置 <input id="dbg-pos" type="number" min="1" max="40" value="30"></span>
+      <button class="btn tiny" id="dbg-move" type="button">修改目前玩家位置（跳過回合）</button>
+    </div>
+  </section>
+
+  <!-- 勝利畫面 -->
+  <div id="victory" class="overlay" hidden>
+    <div class="victory-card panel">
+      <div class="confetti" aria-hidden="true"></div>
+      <div class="victory-castle" id="victory-castle"></div>
+      <h2 id="victory-title">勝利！</h2>
+      <div class="victory-winner" id="victory-winner"></div>
+      <p id="victory-sub" class="muted"></p>
+      <div class="menu-actions">
+        <button class="btn big" id="btn-again" type="button">再玩一次（相同角色）</button>
+        <button class="btn" id="btn-victory-menu" type="button">回到主選單</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通用對話框 -->
+  <div id="modal" class="overlay" hidden>
+    <div class="modal-card panel" role="dialog" aria-modal="true">
+      <h3 id="modal-title"></h3>
+      <p id="modal-body" class="muted"></p>
+      <div id="modal-options" class="modal-options"></div>
+      <div class="menu-actions"><button class="btn small" id="modal-cancel" type="button">取消</button></div>
+    </div>
+  </div>
+
+  <!-- 規則 -->
+  <div id="rules" class="overlay" hidden>
+    <div class="modal-card panel rules-card" role="dialog" aria-modal="true">
+      <h3>遊戲規則</h3>
+      <div class="rules-body" id="rules-body"></div>
+      <div class="menu-actions"><button class="btn" id="rules-close" type="button">關閉</button></div>
+    </div>
+  </div>
+
+  <div id="banners" class="banners" aria-live="polite"></div>
+  <div id="toasts" class="toasts" aria-live="assertive"></div>
+</div>
+
+<!--
+  Three.js 保留位置：第二階段會在這裡載入 three（例如 /static/vendor/three.min.js），
+  並註冊 BoardRenderers["3d"]；棋盤格編號、移動路線、傳送點全部來自 /api/config 的 layout，
+  不需要改動遊戲邏輯。
+-->
+<script src="{{ url_for('static', filename='js/api.js') }}"></script>
+<script src="{{ url_for('static', filename='js/sprites.js') }}"></script>
+<script src="{{ url_for('static', filename='js/board_renderer_2d.js') }}"></script>
+<script src="{{ url_for('static', filename='js/ui.js') }}"></script>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
