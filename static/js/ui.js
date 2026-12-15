@@ -44,6 +44,7 @@ const UI = (() => {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "modal-opt" + (o.primary ? " primary" : "");
+        if (o.disabled) b.disabled = true;
         if (o.icon) b.appendChild(o.icon);
         const t = document.createElement("div");
         t.textContent = o.label;
@@ -53,6 +54,38 @@ const UI = (() => {
         box.appendChild(b);
       });
       $("modal").hidden = false;
+    });
+  }
+
+  /** 數字輸入對話框；回傳整數，取消回傳 null。 */
+  function askNumber({ title, body, min, max, value }) {
+    if (modalResolve) closeModal(null);
+    return new Promise((resolve) => {
+      modalResolve = resolve;
+      $("modal-title").textContent = title;
+      $("modal-body").textContent = body || "";
+      $("modal-body").hidden = !body;
+      $("modal-cancel").textContent = "取消";
+      const box = $("modal-options");
+      box.innerHTML = "";
+      const inp = document.createElement("input");
+      inp.type = "number"; inp.id = "modal-number"; inp.className = "modal-number";
+      inp.min = min; inp.max = max; inp.step = 1; inp.value = value == null ? "" : value;
+      const err = document.createElement("div");
+      err.className = "modal-err";
+      const ok = document.createElement("button");
+      ok.type = "button"; ok.className = "modal-opt primary"; ok.id = "modal-number-ok";
+      ok.innerHTML = "<div>確定</div>";
+      const submit = () => {
+        const n = Number(inp.value);
+        if (inp.value === "" || !Number.isInteger(n) || n < min || n > max) { err.textContent = `請輸入 ${min}～${max} 的整數`; return; }
+        closeModal(n);
+      };
+      ok.addEventListener("click", submit);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); e.stopPropagation(); });
+      box.append(inp, err, ok);
+      $("modal").hidden = false;
+      setTimeout(() => inp.focus(), 30);
     });
   }
 
@@ -109,5 +142,5 @@ const UI = (() => {
     $("rules").hidden = false;
   }
 
-  return { $, toast, banner, choose, initModal, showRules };
+  return { $, toast, banner, choose, askNumber, initModal, showRules };
 })();

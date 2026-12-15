@@ -453,6 +453,7 @@
     // ---------------- 座標換算（鏡頭用） ----------------
     pieceWorld(pid) {
       const d = this.pieces[pid];
+      if (!d) return { x: 595, y: 440 };
       const cs = getComputedStyle(d);
       return { x: this.geo.bx + parseFloat(cs.left), y: this.geo.by + parseFloat(cs.top) - 34 };
     }
@@ -603,6 +604,7 @@
         try {
           if (s.type === "move") await this.playMove(s);
           else if (s.type === "swap") await this.playSwap(s);
+          else if (s.type === "lakitu_carry") await this.playCarry(s);
           else if (s.type === "barrier") await this.playBarrier(s);
           else if (s.type === "pickup") { this.camFollow(this.actor); await sleep(180); }
           else if (s.type === "reveal") await this.playReveal(s);
@@ -1041,6 +1043,54 @@
         dA.classList.remove("hung", "moving"); dB.classList.remove("hung", "moving");
         this.pos[mA.player] = Object.assign({}, this.cellCoord[mA.to]);
         this.pos[mB.player] = Object.assign({}, this.cellCoord[mB.to]);
+        this.layoutPieces();
+      }
+    }
+
+    /** 球蓋姆把單一角色吊到指定格子（作弊選單的傳送）。 */
+    async playCarry(s) {
+      this.camWide();
+      const d = this.pieces[s.player];
+      if (!d) return;
+      const px = this.px();
+      const A0 = this.feet(this.cellCoord[s.from]), A1 = this.feet(this.cellCoord[s.to]);
+      const Ly = Math.max(6, Math.min(A0.y, A1.y) - 20);
+      const hang = Ly + 11;
+      const lak = el("div", "lakitu", this.fx);
+      lak.appendChild(this.sprites.img("fx", "lakitu"));
+      const line = el("div", "rod-line", this.fx), hook = el("div", "rod-hook", this.fx);
+      let lx = -10;
+      const st = { x: A0.x, y: A0.y, ext: 0 };
+      const redraw = () => {
+        lak.style.left = cq(lx); lak.style.top = cq(Ly);
+        const r = { x: lx - 3.2, y: Ly + 1.5 }, h = { x: st.x, y: st.y - 5.6 };
+        const tx = r.x + (h.x - r.x) * st.ext, ty = r.y + (h.y - r.y) * st.ext;
+        const dx = (tx - r.x) * px, dy = (ty - r.y) * px;
+        line.style.left = (r.x * px) + "px"; line.style.top = (r.y * px) + "px";
+        line.style.width = Math.hypot(dx, dy) + "px"; line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+        hook.style.left = (tx * px) + "px"; hook.style.top = (ty * px) + "px";
+        d.style.left = cq(st.x); d.style.top = cq(st.y);
+      };
+      d.classList.add("moving");
+      redraw();
+      try {
+        await tween(520, (k) => { lx = -10 + (A0.x + 3.2 + 10) * k; redraw(); }, EASE.out);
+        await tween(480, (k) => { st.ext = k; redraw(); }, EASE.inout);
+        d.classList.add("hung");
+        await tween(600, (k) => { st.y = A0.y + (hang - A0.y) * k; lx = A0.x + 3.2; redraw(); }, EASE.inout);
+        await tween(1000, (k) => {
+          const arc = Math.sin(k * Math.PI) * 2.4;
+          st.x = A0.x + (A1.x - A0.x) * k; st.y = hang + arc; lx = st.x + 3.2; redraw();
+        }, EASE.inout);
+        await tween(600, (k) => { st.y = hang + (A1.y - hang) * k; redraw(); }, EASE.inout);
+        d.classList.remove("hung");
+        await tween(360, (k) => { st.ext = 1 - k; redraw(); }, EASE.inout);
+        this.hop(d, 240, 1.6);
+        await tween(520, (k) => { lx = (A1.x + 3.2) + (112 - (A1.x + 3.2)) * k; redraw(); }, EASE.in);
+      } finally {
+        [lak, line, hook].forEach((e) => e.remove());
+        d.classList.remove("hung", "moving");
+        this.pos[s.player] = Object.assign({}, this.cellCoord[s.to]);
         this.layoutPieces();
       }
     }

@@ -15,7 +15,7 @@
     count: 2, selection: [], charById: {}, itemById: {}, hiddenById: {},
     ui: { turnReady: false, overview: false, wheel: false, mode: null, prompt: null,
       dice: { mode: "idle", value: 1, label: null } },
-    keys: [],
+    keys: [], justPicked: null,
   };
   let diceTimer = null;
 
@@ -44,40 +44,60 @@
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn count-btn"; b.dataset.count = n;
       b.innerHTML = `${n}<small>名玩家</small>`;
-      b.addEventListener("click", () => { S.count = n; S.selection = DEFAULT_CHARS.slice(0, n); renderCharScreen(); show("chars"); });
+      b.addEventListener("click", () => { S.count = n; S.selection = []; renderCharScreen(); show("chars"); });
       row.appendChild(b);
     }
   }
 
+  /** 選角：四座展示台，玩家 1..N 依序挑選；選走的角色會被鎖住。 */
   function renderCharScreen() {
-    const rows = $("char-rows");
-    rows.innerHTML = "";
-    for (let i = 0; i < S.count; i++) {
-      const r = document.createElement("div");
-      r.className = "char-row";
-      r.innerHTML = `<div class="who">玩家${i + 1}</div>`;
-      const opts = document.createElement("div");
-      opts.className = "char-options";
-      S.cfg.characters.forEach((ch) => {
-        const takenBy = S.selection.indexOf(ch.id);
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "char-card" + (takenBy === i ? " selected" : "") + (takenBy >= 0 ? " taken" : "");
-        b.dataset.player = i; b.dataset.char = ch.id;
-        b.appendChild(Sprites.img("characters", ch.id));
-        b.insertAdjacentHTML("beforeend", `<div>${ch.name}</div><div class="tag">${ch.tag}</div>`);
-        if (takenBy >= 0 && takenBy !== i) b.insertAdjacentHTML("beforeend", `<span class="mark">玩家${takenBy + 1}</span>`);
-        b.addEventListener("click", () => {
-          if (takenBy === i) return;
-          if (takenBy >= 0) { S.selection[takenBy] = S.selection[i]; }
-          S.selection[i] = ch.id;
-          renderCharScreen();
-        });
-        opts.appendChild(b);
-      });
-      r.appendChild(opts);
-      rows.appendChild(r);
+    const sel = S.selection, n = S.count, done = sel.length >= n;
+    const turn = sel.length;
+    $("select-title").textContent = done ? "全員就緒！" : `玩家 ${turn + 1}，請選擇你的角色`;
+    $("select-sub").textContent = done ? "確認無誤就按「開始冒險！」；想改可以按「重選上一位」。"
+      : "點選展示台上的角色。選走的角色會被鎖住；角色只是棋子，不影響規則。";
+    const slots = $("select-slots");
+    slots.innerHTML = "";
+    for (let i = 0; i < n; i++) {
+      const d = document.createElement("div");
+      d.className = "select-slot" + (i === turn ? " now" : "") + (i < turn ? " done" : "");
+      d.textContent = i < turn ? `玩家${i + 1}：${charName(sel[i])}` : `玩家${i + 1}`;
+      if (i < turn) d.style.borderColor = charColor(sel[i]);
+      slots.appendChild(d);
     }
+    const ped = $("pedestals");
+    ped.innerHTML = "";
+    S.cfg.characters.forEach((ch) => {
+      const owner = sel.indexOf(ch.id);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pedestal" + (owner >= 0 ? " taken" : "") + (owner === turn - 1 && owner >= 0 && S.justPicked === ch.id ? " mine" : "");
+      b.dataset.char = ch.id;
+      b.innerHTML = '<div class="spot"></div>';
+      const fig = document.createElement("div");
+      fig.className = "figure";
+      fig.appendChild(Sprites.img("characters", ch.id));
+      b.appendChild(fig);
+      if (owner >= 0) {
+        const badge = document.createElement("div");
+        badge.className = "badge";
+        badge.style.background = ch.color;
+        if (ch.id === "yellow") { badge.style.color = "#231815"; badge.style.textShadow = "none"; }
+        badge.textContent = `P${owner + 1}`;
+        b.appendChild(badge);
+        b.insertAdjacentHTML("beforeend", '<div class="lock">🔒</div>');
+      }
+      b.insertAdjacentHTML("beforeend", `<div class="base"><b>${ch.name}</b><small>${ch.tag}</small></div>`);
+      b.addEventListener("click", () => {
+        if (S.selection.length >= S.count || S.selection.includes(ch.id)) return;
+        S.selection.push(ch.id);
+        S.justPicked = ch.id;
+        renderCharScreen();
+      });
+      ped.appendChild(b);
+    });
+    $("btn-chars-undo").disabled = sel.length === 0;
+    $("btn-begin").disabled = !done;
   }
 
   async function beginGame() {
@@ -92,8 +112,9 @@
   function enterGame(state, resumed) {
     S.state = state;
     S.busy = false; S.animating = false;
-    resetUi(state, resumed);
     if (!S.cam) S.cam = new Camera($("stage"), $("world"));
+    S.cam.wide(); S.cam.onFrame = null;          // 先放掉舊遊戲的鏡頭目標（舊棋子已不存在），避免換人數時報錯
+    resetUi(state, resumed);
     if (S.renderer) S.renderer.destroy();
     const Renderer = window.BoardRenderers["2d"];     // 第二階段可改為 "3d"
     S.renderer = new Renderer($("board"), S.cfg.layout, {
@@ -349,7 +370,7 @@
     const cx = r.left + r.width / 2 - stage.left, cy = r.top + r.height / 2 - stage.top;
     const held = S.renderer.heldRect(st.current_player);
     const headTop = (held ? held.top : r.top) - stage.top;
-    if (v.dice) { const d = $("dice-ui"); d.style.left = cx + "px"; d.style.top = (headTop - 18) + "px"; }
+    if (v.dice) { const d = $("dice-ui"); d.style.left = cx + "px"; d.style.top = (headTop - 34) + "px"; }
     if (v.energy) { const e = $("energy-ui"); e.style.left = cx + "px"; e.style.top = (r.bottom - stage.top + 12) + "px"; }
     if (v.actions) { const a = $("actions-ui"); a.style.left = cx + "px"; a.style.top = cy + "px"; }
     if (v.wheel) { const w = $("wheel-ui"); w.style.left = cx + "px"; w.style.top = cy + "px"; }
@@ -649,20 +670,51 @@
   function toMenu() {
     sessionStorage.removeItem("escape_game_id");
     $("victory").hidden = true;
+    if (S.cam) { S.cam.wide(); S.cam.onFrame = null; }
+    if (S.renderer) { S.renderer.destroy(); S.renderer = null; }
+    S.state = null;
     show("start");
   }
 
   // ------------------------------------------------------------ 隱藏的開發者指令：↑↓↑↓←→←→ a b a b
   function onKey(e) {
-    if (!S.state || !$("screen-game").classList.contains("active")) return;
+    if (!S.state || !$("screen-game").classList.contains("active") || !$("modal").hidden) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
     S.keys.push(k);
     if (S.keys.length > CHEAT_SEQ.length) S.keys.shift();
     if (S.keys.length === CHEAT_SEQ.length && S.keys.every((x, i) => x === CHEAT_SEQ[i])) {
       S.keys = [];
       const st = S.state;
-      if (S.cfg.cheat_enabled && !S.busy && !S.animating && ["await_roll", "await_item"].includes(st.phase) && S.ui.turnReady) act("api/cheat");
+      if (S.cfg.cheat_enabled && !S.busy && !S.animating && ["await_roll", "await_item"].includes(st.phase) && S.ui.turnReady) openCheatMenu();
     }
+  }
+
+  /** 作弊選單：a 全套道具與能量、b 自選隱藏道具舉頭上、c 指定格數傳送（球蓋姆吊起）。 */
+  async function openCheatMenu() {
+    if (S.cheatOpen || !$("modal").hidden) return;
+    S.cheatOpen = true;
+    try {
+      const canRoll = S.state.phase === "await_roll";
+      const need = canRoll ? "" : "（擲骰前才能使用）";
+      const mode = await UI.choose({
+        title: "🛠️ 開發者選單", body: `${curPlayer(S.state).name} 的回合`,
+        options: [
+          { value: "all", label: "a. 獲得全套道具各 5 個 + 20 點能量" },
+          { value: "hidden", label: "b. 自選一個隱藏道具，舉在頭上", sub: need, disabled: !canRoll },
+          { value: "teleport", label: "c. 傳送到指定格數（球蓋姆吊過去）", sub: need || "輸入 1～39", disabled: !canRoll },
+        ],
+      });
+      if (!mode) return;
+      if (mode === "all") { await act("api/cheat", { mode: "all" }); return; }
+      if (mode === "hidden") {
+        const options = S.cfg.hidden_items.map((h) => ({ value: h.id, label: h.name, icon: Sprites.img("hidden", h.id) }));
+        const item = await UI.choose({ title: "選擇隱藏道具", body: "選好後會直接舉在頭上（取代原本舉著的）", options, cancelText: "返回" });
+        if (item) await act("api/cheat", { mode: "hidden", item });
+        return;
+      }
+      const cell = await UI.askNumber({ title: "傳送到第幾格？", body: "輸入 1～39 的格數（終點要靠走的，咚咚所在格不能傳送）", min: 1, max: 39, value: S.state.players[S.state.current_player].position });
+      if (cell != null) await act("api/cheat", { mode: "teleport", cell });
+    } finally { S.cheatOpen = false; }
   }
 
   // ------------------------------------------------------------ 初始化
@@ -685,6 +737,10 @@
     $("btn-rules-game").addEventListener("click", (e) => { e.stopPropagation(); UI.showRules(S.cfg); });
     $("btn-count-back").addEventListener("click", () => show("start"));
     $("btn-chars-back").addEventListener("click", () => show("count"));
+    $("btn-chars-undo").addEventListener("click", () => { S.selection.pop(); S.justPicked = null; renderCharScreen(); });
+    $("btn-intro").addEventListener("click", playIntro);
+    $("intro-skip").addEventListener("click", (e) => { e.stopPropagation(); Intro.skip(); });
+    $("screen-intro").addEventListener("click", () => Intro.skip());
     $("btn-begin").addEventListener("click", beginGame);
     $("btn-info").addEventListener("click", () => { $("info-panel").hidden = !$("info-panel").hidden; });
     $("info-close").addEventListener("click", () => { $("info-panel").hidden = true; });
@@ -700,6 +756,7 @@
     $("dbg-boost").addEventListener("click", () => act("api/debug/boost"));
     $("dbg-move").addEventListener("click", () => act("api/debug/move", { position: parseInt($("dbg-pos").value, 10) }));
     document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", (e) => { if (Intro.isPlaying() && ["Enter", " ", "Escape"].includes(e.key)) { e.preventDefault(); Intro.skip(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal").hidden) { if (S.ui.prompt) closePrompt(); else if (S.ui.mode && S.ui.mode.cancelable) cancelMode(); } });
 
     const gid = sessionStorage.getItem("escape_game_id");
@@ -710,7 +767,19 @@
         return;
       } catch (e) { sessionStorage.removeItem("escape_game_id"); }
     }
-    show("start");
+    if (introSeen()) show("start"); else playIntro();
+  }
+
+  // ------------------------------------------------------------ 開場動畫
+  const introSeen = () => { try { return localStorage.getItem("escape_intro_seen") === "1"; } catch (e) { return false; } };
+  function playIntro() {
+    show("intro");
+    $("screen-intro").classList.remove("fadeout");
+    Intro.play(() => {
+      try { localStorage.setItem("escape_intro_seen", "1"); } catch (e) { /* 隱私模式 */ }
+      $("screen-intro").classList.add("fadeout");
+      setTimeout(() => { if ($("screen-intro").classList.contains("active")) { show("start"); } $("screen-intro").classList.remove("fadeout"); }, 460);
+    });
   }
 
   window.__escape = { S, act, chooseItem, camMode: () => (S.cam ? S.cam.mode : null), camInfo: () => (S.renderer ? S.renderer.camInfo : null), camSettled: () => (S.cam ? S.cam.settled() : true) };

@@ -10,8 +10,14 @@
 <body>
 <div id="app">
 
+  <!-- 0. 開場動畫（intro）：鏡頭下潛進地宮、四位冒險家跑進來列隊、標題落下；可點擊跳過 -->
+  <section id="screen-intro" class="screen active" data-screen="intro">
+    <div id="intro-stage" aria-label="開場動畫"></div>
+    <button id="intro-skip" class="btn small" type="button">跳過 ▶</button>
+  </section>
+
   <!-- 1. 開始畫面 -->
-  <section id="screen-start" class="screen active" data-screen="start">
+  <section id="screen-start" class="screen" data-screen="start">
     <div class="title-scene">
       <div class="clouds"></div>
       <div class="title-box">
@@ -21,6 +27,7 @@
         <div class="title-actions">
           <button class="btn big" id="btn-start" type="button">開始遊戲</button>
           <button class="btn" id="btn-rules" type="button">遊戲規則</button>
+          <button class="btn" id="btn-intro" type="button">開場動畫</button>
         </div>
       </div>
       <div class="title-cast" id="title-cast"></div>
@@ -38,15 +45,19 @@
     </div>
   </section>
 
-  <!-- 3. 角色選擇 -->
+  <!-- 3. 角色選擇：四座展示台，玩家依序挑選，選走的角色會被鎖住 -->
   <section id="screen-chars" class="screen" data-screen="chars">
-    <div class="menu-card panel wide">
-      <h2>選擇角色</h2>
-      <p class="muted">每位玩家選一名不同的冒險者（點選已被選走的角色會與對方交換）。角色只是棋子，不影響規則。</p>
-      <div id="char-rows"></div>
-      <div class="menu-actions">
+    <div class="select-hall">
+      <div class="select-head">
+        <h2 id="select-title">選擇角色</h2>
+        <p class="muted" id="select-sub">點選展示台上的角色。選走的角色會被鎖住；角色只是棋子，不影響規則。</p>
+        <div class="select-slots" id="select-slots"></div>
+      </div>
+      <div class="pedestals" id="pedestals"></div>
+      <div class="menu-actions select-actions">
         <button class="btn small" id="btn-chars-back" type="button">← 返回</button>
-        <button class="btn big" id="btn-begin" type="button">開始冒險！</button>
+        <button class="btn small" id="btn-chars-undo" type="button" disabled>↶ 重選上一位</button>
+        <button class="btn big" id="btn-begin" type="button" disabled>開始冒險！</button>
       </div>
     </div>
   </section>
@@ -142,6 +153,7 @@
 <script src="{{ url_for('static', filename='js/camera.js') }}"></script>
 <script src="{{ url_for('static', filename='js/board_renderer_2d.js') }}"></script>
 <script src="{{ url_for('static', filename='js/ui.js') }}"></script>
+<script src="{{ url_for('static', filename='js/intro.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

@@ -50,6 +50,7 @@ def new_game_via_ui(page, n):
     page.goto(URL)
     page.click("#btn-start")
     page.click(f"[data-count='{n}']")
+    pick_default(page, n)
     page.click("#btn-begin")
     page.wait_for_selector("#screen-game.active")
     page.wait_for_selector(".piece")
@@ -57,6 +58,12 @@ def new_game_via_ui(page, n):
     g.rng = FakeRng([])
     wait_idle(page)
     return g
+
+
+def pick_default(page, n):
+    """選角畫面：玩家 1..n 依序點選展示台上的 紅、綠、粉、黃。"""
+    for c in ["red", "green", "pink", "yellow"][:n]:
+        page.click(f".pedestal[data-char='{c}']")
 
 
 def prep(g, dice=(), cur=0, **pos):
@@ -146,6 +153,8 @@ def run_suite(name, fn):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
+        if not os.environ.get("E2E_SHOW_INTRO"):
+            ctx.add_init_script("try { localStorage.setItem('escape_intro_seen', '1'); } catch (e) {}")    # 其他測試略過開場動畫
         page = ctx.new_page()
         page.on("console", lambda m: console_problems.append(m.text) if m.type in ("error", "warning") else None)
         page.on("pageerror", lambda e: console_problems.append("pageerror: " + str(e)))

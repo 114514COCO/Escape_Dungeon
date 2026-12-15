@@ -695,15 +695,41 @@ class Game:
         self._conclude_turn(p, credit)
         return self._result()
 
-    def cheat(self):
-        """隱藏的開發者指令（↑↓↑↓←→←→abab）：目前玩家所有道具各 +5、能量 +20。僅限輪到自己時。"""
-        self._require_phase(PHASE_ROLL, PHASE_ITEM)
-        self._begin()
+    def cheat(self, mode="all", item=None, cell=None):
+        """隱藏的開發者指令（↑↓↑↓←→←→abab）的選單，僅限輪到自己時（擲骰前）：
+          all      所有道具各 +5、能量 +20（行動階段亦可）；
+          hidden   自選一種隱藏道具，直接舉在頭上（取代原本舉著的）；
+          teleport 傳送到指定的格子（1～39，不可是咚咚所在格），由球蓋姆吊過去；到達後仍可擲骰。"""
+        mode = "all" if mode is None else mode
+        if mode not in ("all", "hidden", "teleport"):
+            raise GameError("bad_cheat", "未知的作弊選項。")
+        self._require_phase(PHASE_ROLL, PHASE_ITEM) if mode == "all" else self._require_phase(PHASE_ROLL)
         p = self.player
-        for k in ITEM_IDS:
-            p["items"][k] = p["items"].get(k, 0) + CHEAT_ITEM_COUNT
-        p["energy"] += CHEAT_ENERGY
-        self._emit("cheat", f"🛠️ {p['name']} 獲得所有道具各 {CHEAT_ITEM_COUNT} 個與 {CHEAT_ENERGY} 點能量。", player=p["id"])
+        if mode == "hidden":
+            if item not in HIDDEN_ITEMS:
+                raise GameError("bad_item", "請選擇一種隱藏道具。")
+        elif mode == "teleport":
+            if not isinstance(cell, int) or isinstance(cell, bool) or not 1 <= cell <= BOARD_SIZE - 1:
+                raise GameError("bad_cell", f"請輸入 1～{BOARD_SIZE - 1} 之間的格數（終點要靠走的）。")
+            if cell in self.barriers:
+                raise GameError("bad_cell", "那一格有咚咚擋著，不能傳送過去。")
+        self._begin()
+        if mode == "all":
+            for k in ITEM_IDS:
+                p["items"][k] = p["items"].get(k, 0) + CHEAT_ITEM_COUNT
+            p["energy"] += CHEAT_ENERGY
+            self._emit("cheat", f"🛠️ {p['name']} 獲得所有道具各 {CHEAT_ITEM_COUNT} 個與 {CHEAT_ENERGY} 點能量。", player=p["id"])
+        elif mode == "hidden":
+            p["held"] = item
+            self._emit("cheat", f"🛠️ {p['name']} 憑空取得「{HIDDEN_ITEMS[item]['name']}」，舉在頭上。", player=p["id"], item=item)
+        else:
+            frm = p["position"]
+            p["position"] = cell
+            self._emit("cheat", f"🛠️ {p['name']} 被球蓋姆從第 {frm} 格吊到第 {cell} 格。", player=p["id"], frm=frm, to=cell)
+            if frm != cell:
+                self._anim.append({"type": "lakitu_carry", "player": p["id"], "from": frm, "to": cell})
+            self._pickup(p)
+            self._arrive(p)
         return self._result()
 
     # ------------------------------------------------------------------

@@ -174,7 +174,7 @@ def api_cheat():
     # 隱藏的開發者指令（前端以 ↑↓↑↓←→←→abab 觸發）；設定環境變數 ESCAPE_DISABLE_CHEAT=1 可關閉
     if not app.config["CHEAT_ENABLED"]:
         raise GameError("not_found", "找不到此路徑。", 404)
-    return act("cheat")
+    return act("cheat", "mode", "item", "cell")
 
 
 @app.route("/api/restart", methods=["POST"])
