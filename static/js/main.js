@@ -1,21 +1,33 @@
-/* 逃離地宮 V1.0 前端主控制器：所有規則都在後端，這裡只負責呈現與送出操作。 */
+/* 逃離地宮 V1.4 前端主控制器。
+ * 所有規則都在後端；這裡負責：三段式鏡頭、螢幕層小介面（頭上骰子、能量條、行動按鈕、道具輪盤、詢問泡泡）、
+ * 目標選擇模式，以及把玩家的點擊轉成 API 呼叫。 */
 (function () {
   const $ = UI.$;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const DEFAULT_CHARS = ["red", "green", "pink", "yellow"];
   const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  const WHEEL_ANGLES = { slow_walk: 228, regret: 312, knockback: 0, rich_risk: 48, sigh_wall: 132, swap: 180 };   // 下方正中央留給能量條
+  const WHEEL_RADIUS = 156;
+  const CHEAT_SEQ = ["arrowup", "arrowdown", "arrowup", "arrowdown", "arrowleft", "arrowright", "arrowleft", "arrowright", "a", "b", "a", "b"];
 
-  const S = { cfg: null, state: null, renderer: null, busy: false, count: 2, selection: [], charById: {}, itemById: {} };
+  const S = {
+    cfg: null, state: null, renderer: null, cam: null, busy: false, animating: false,
+    count: 2, selection: [], charById: {}, itemById: {}, hiddenById: {},
+    ui: { turnReady: false, overview: false, wheel: false, mode: null, prompt: null,
+      dice: { mode: "idle", value: 1, label: null } },
+    keys: [],
+  };
+  let diceTimer = null;
 
   // ------------------------------------------------------------ 畫面切換
   function show(name) {
     document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.dataset.screen === name));
     $("debug-panel").hidden = !(name === "game" && S.cfg && S.cfg.debug);
+    if (name === "game" && S.cam) { S.cam.resize(); S.cam.snap(); }
   }
-
-  function charName(id) { return S.charById[id].name; }
-  function charColor(id) { return S.charById[id].color; }
-  function playerLabel(p) { return `${p.name}（${charName(p.character)}）`; }
+  const charName = (id) => S.charById[id].name;
+  const charColor = (id) => S.charById[id].color;
+  const playerLabel = (p) => `${p.name}（${charName(p.character)}）`;
 
   // ------------------------------------------------------------ 開始 / 人數 / 角色
   function buildTitle() {
@@ -57,7 +69,7 @@
         if (takenBy >= 0 && takenBy !== i) b.insertAdjacentHTML("beforeend", `<span class="mark">玩家${takenBy + 1}</span>`);
         b.addEventListener("click", () => {
           if (takenBy === i) return;
-          if (takenBy >= 0) { S.selection[takenBy] = S.selection[i]; }   // 與對方交換，確保角色不重複
+          if (takenBy >= 0) { S.selection[takenBy] = S.selection[i]; }
           S.selection[i] = ch.id;
           renderCharScreen();
         });
@@ -72,151 +84,148 @@
     try {
       const res = await API.post("api/new", { characters: S.selection });
       sessionStorage.setItem("escape_game_id", res.state.game_id);
-      enterGame(res.state);
+      enterGame(res.state, false);
     } catch (e) { UI.toast(e.message); }
   }
 
   // ------------------------------------------------------------ 進入遊戲
-  function enterGame(state) {
+  function enterGame(state, resumed) {
     S.state = state;
+    S.busy = false; S.animating = false;
+    resetUi(state, resumed);
+    if (!S.cam) S.cam = new Camera($("stage"), $("world"));
     if (S.renderer) S.renderer.destroy();
     const Renderer = window.BoardRenderers["2d"];     // 第二階段可改為 "3d"
-    S.renderer = new Renderer($("board"), S.cfg.layout, { sprites: Sprites, characters: state.players.map((p) => p.character), colors: Object.fromEntries(S.cfg.characters.map((c) => [c.id, c.color])) });
-    buildLegend();
+    S.renderer = new Renderer($("board"), S.cfg.layout, {
+      sprites: Sprites, characters: state.players.map((p) => p.character), castle: $("castle-bg"),
+      colors: Object.fromEntries(S.cfg.characters.map((c) => [c.id, c.color])),
+    });
+    S.renderer.camera = S.cam;
+    S.renderer.onHeldClick = onHeldClick;
+    S.renderer.onSproutClick = onSproutClick;
+    S.cam.onFrame = layoutOverlays;
     $("victory").hidden = true;
     show("game");
     S.renderer.render(state, { snap: true });
     renderAll(state);
+    S.cam.snap();
   }
 
-  function buildLegend() {
-    const lg = $("legend");
-    lg.innerHTML = "";
-    const add = (img, text) => { const s = document.createElement("span"); if (img) s.appendChild(img); s.append(text); lg.appendChild(s); };
-    add(Sprites.img("tiles", "pipe"), "綠色管道（向下傳送）");
-    add(Sprites.img("tiles", "vine"), "藤蔓（向上傳送）");
-    add(Sprites.img("tiles", "qblock"), "道具方塊");
-    add(Sprites.img("tiles", "barrier"), "屏障");
-    add(Sprites.img("tiles", "castle"), "終點城堡");
+  function resetUi(state, resumed) {
+    clearRendererUi();
+    stopDiceTimer();
+    S.ui = { turnReady: !!resumed && state.phase !== "turn_end", overview: false, wheel: false, mode: null, prompt: null,
+      dice: { mode: "idle", value: 1, label: null } };
   }
 
-  // ------------------------------------------------------------ 渲染
-  function lastRoll(state) {
-    if (state.phase === "await_roll") return null;
-    for (let i = state.log.length - 1; i >= 0; i--) {
-      const e = state.log[i];
-      if (e.type === "roll" && e.player === state.current_player) return e;
+  // ------------------------------------------------------------ 狀態判斷
+  const curPlayer = (st) => st.players[st.current_player];
+  function isGate(st) { return st.phase === "turn_end" || (st.phase === "await_roll" && !S.ui.turnReady); }
+
+  // ------------------------------------------------------------ 鏡頭（三段式）
+  /** 依目前的狀態選擇鏡頭：1 全圖／2 鎖定角色／3 鎖定目標。動畫播放期間由渲染器依步驟控制。 */
+  function applyCamera() {
+    if (!S.state || S.animating || !S.renderer) return;
+    const st = S.state, ui = S.ui, r = S.renderer, cur = st.current_player;
+    if (st.phase === "game_over" || isGate(st) || ui.overview) return r.camWide();                 // 1：全圖（回合結果／查看全圖）
+    if (st.phase === "await_portal") return r.camWide();                                           // 1：選擇紅門出口
+    const m = ui.mode;
+    if (m) {
+      if (m.cam === "wide") return r.camWide();                                                    // 1：指定目標
+      if (m.cam === "cell") return r.camFocusCell(m.cell);                                         // 3：咚咚落點
+      return r.camFollow(cur);                                                                     // 2：慢走選方向
     }
-    return null;
+    if (ui.prompt && ui.prompt.cam === "cell") return r.camFocusCell(ui.prompt.cell);              // 3：地上的草
+    if (ui.dice.mode === "spin" || ui.dice.mode === "stopping") {                                  // 3：轉動的骰子
+      return r.camFocusPlayer(cur, -46);
+    }
+    return r.camFollow(cur);                                                                       // 2：輪到玩家、道具輪盤、移動中…
   }
 
-  function setDice(v) {
-    const d = $("dice");
+  // ------------------------------------------------------------ 骰子（頭上，螢幕層）
+  function setDiceFace(v, label) {
+    const d = $("dice-ui");
     d.innerHTML = "";
+    const numeric = label !== undefined && label !== null;
+    d.classList.toggle("numeric", numeric);
+    if (numeric) {
+      const n = document.createElement("span");
+      n.className = "num " + (label === "?" ? "unk" : (label < 0 ? "neg" : "pos"));
+      n.textContent = String(label);
+      d.appendChild(n);
+      d.dataset.value = String(label);
+      return;
+    }
     const on = v ? PIPS[v] : [];
     for (let i = 0; i < 9; i++) { const p = document.createElement("i"); p.className = "pip" + (on.includes(i) ? " on" : ""); d.appendChild(p); }
     d.dataset.value = v || "";
   }
+  const luckyNow = () => { const st = S.state; return st && st.phase === "await_roll" && curPlayer(st).next_roll_modifier; };
+  const randFace = () => {
+    if (luckyNow()) { const labels = Object.values(S.cfg.rich_risk); return [0, labels[Math.floor(Math.random() * 6)]]; }
+    return [1 + Math.floor(Math.random() * 6), null];
+  };
+  function stopDiceTimer() { clearInterval(diceTimer); diceTimer = null; }
+  function startDiceTimer(ms) {
+    stopDiceTimer();
+    diceTimer = setInterval(() => { const [v, l] = randFace(); setDiceFace(v, l); }, ms);
+  }
+  function setDiceClass(mode) {
+    const d = $("dice-ui");
+    ["idle", "spin", "stopping", "done"].forEach((c) => d.classList.toggle(c, c === mode));
+  }
+  function setDiceMode(mode) {
+    S.ui.dice.mode = mode;
+    setDiceClass(mode);
+    if (mode === "idle") startDiceTimer(700);
+    else if (mode === "spin") startDiceTimer(65);
+    else stopDiceTimer();
+  }
+  /** 緩慢停下來，最後停在後端決定的點數。 */
+  async function decelerateDice(value, label) {
+    setDiceMode("stopping");
+    const gaps = [70, 90, 120, 160, 220, 300, 420, 560];
+    for (const g of gaps) { const [v, l] = randFace(); setDiceFace(v, l); await sleep(g); }
+    setDiceFace(value, label);
+    setDiceMode("done");
+    await sleep(450);
+  }
 
+  // ------------------------------------------------------------ 渲染
   function renderAll(state) {
     S.state = state;
-    const cur = state.players[state.current_player];
-    $("round-badge").textContent = `第 ${state.round} 回合`;
-    const chip = $("turn-chip");
-    chip.innerHTML = "";
-    chip.appendChild(Sprites.img("characters", cur.character));
-    chip.append(state.phase === "game_over" ? "遊戲結束" : `輪到 ${playerLabel(cur)}`);
-    chip.style.borderColor = charColor(cur.character);
-    $("refresh-info").textContent = state.next_refresh_round === state.round
-      ? "本回合結束時刷新道具" : `第 ${state.next_refresh_round} 回合結束時刷新道具`;
-
-    renderTurnPanel(state, cur);
-    renderItemPanel(state, cur);
-    renderPlayers(state);
-    renderLog(state);
+    const cur = curPlayer(state);
+    $("round-num").textContent = state.round;
+    $("round-who").textContent = state.phase === "game_over" ? "遊戲結束" : `輪到 ${playerLabel(cur)}`;
+    $("round-who").style.color = charColor(cur.character);
+    // 骰子狀態與當前階段對齊
+    if (state.phase === "await_roll" && S.ui.turnReady) {
+      if (!["spin", "stopping"].includes(S.ui.dice.mode)) { if (S.ui.dice.mode !== "idle" || !diceTimer) { const [v, l] = randFace(); setDiceFace(v, l); setDiceMode("idle"); } }
+    } else if (state.phase === "await_item" && state.pending) {
+      const pd = state.pending;
+      setDiceFace(pd.raw, pd.modified ? pd.movement : null);
+      setDiceMode("done");
+    }
+    renderEnergy(state);
+    renderInfoPanel(state);
     S.renderer.render(state);
-    renderBusy();
+    syncPreview();
+    if (state.phase === "await_portal" && !S.ui.mode && !S.busy) startPortalExit(state);
+    renderOverlays();
+    applyCamera();
+    updateHint();
     if (state.phase === "game_over") showVictory(state);
   }
 
-  function renderTurnPanel(state, cur) {
-    const who = $("turn-who");
-    who.innerHTML = "";
-    who.appendChild(Sprites.img("characters", cur.character));
-    const d = document.createElement("div");
-    d.innerHTML = `${cur.name}<small>${charName(cur.character)}・第 ${cur.position} 格（第 ${cur.layer} 層）</small>`;
-    who.appendChild(d);
-
-    const roll = lastRoll(state);
-    setDice(roll ? roll.value : 0);
-    const text = $("dice-text"), sub = $("dice-sub");
-    sub.className = "dice-sub";
-    const phase = state.phase;
-    $("btn-roll").hidden = phase !== "await_roll";
-    $("btn-next").hidden = phase !== "turn_end";
-    let hint = "";
-    if (phase === "await_roll") {
-      text.textContent = "按下「擲骰」開始你的回合";
-      sub.textContent = cur.next_roll_modifier ? "富貴險中求生效中：骰 1~6 → 移動 -9、-6、-3、+3、+6、+9" : "";
-      if (cur.next_roll_modifier) sub.classList.add("warn");
-      hint = "輪到你了！";
-    } else if (phase === "await_item") {
-      const pd = state.pending;
-      text.textContent = `擲出 ${pd.raw} 點`;
-      if (pd.modified) { sub.textContent = `富貴險中求生效：預計移動 ${pd.movement > 0 ? "+" : ""}${pd.movement} 格（尚未移動）`; sub.classList.add("warn"); }
-      else sub.textContent = `預計前進 ${pd.movement} 格（尚未移動）`;
-      hint = "請在下方選擇使用道具，或直接移動。";
-    } else if (phase === "turn_end") {
-      text.textContent = roll ? `本回合擲出 ${roll.value} 點` : "本回合結束";
-      const st = [...state.log].reverse().find((e) => e.type === "status");
-      sub.textContent = st ? st.text : "";
-      hint = "移動已完成，按「下一位玩家」交棒。";
-    } else if (phase === "game_over") {
-      text.textContent = "遊戲結束";
-      sub.textContent = "";
-    }
-    $("turn-hint").textContent = hint;
+  function renderEnergy(state) {
+    const p = curPlayer(state);
+    const box = $("energy-ui");
+    box.innerHTML = `<div class="e-row"><span>⚡</span><b>${p.energy}</b><span class="muted">${p.energy_progress}/${S.cfg.energy_step}</span></div><div class="meter"></div>`;
+    const m = box.querySelector(".meter");
+    for (let i = 0; i < S.cfg.energy_step; i++) { const s = document.createElement("i"); s.className = "seg" + (i < p.energy_progress ? " on" : ""); m.appendChild(s); }
   }
 
-  function meter(container, progress, preFrom, preTo) {
-    container.innerHTML = "";
-    for (let i = 0; i < S.cfg.energy_step; i++) {
-      const s = document.createElement("i");
-      s.className = "seg" + (i < progress ? " on" : (i >= preFrom && i < preTo ? " pre" : ""));
-      container.appendChild(s);
-    }
-  }
-
-  function renderItemPanel(state, cur) {
-    const panel = $("item-panel");
-    panel.hidden = state.phase !== "await_item";
-    if (panel.hidden) return;
-    const pd = state.pending;
-    $("energy-now").textContent = cur.energy;
-    $("energy-prog").textContent = cur.energy_progress;
-    meter($("energy-meter"), cur.energy_progress, cur.energy_progress, Math.min(S.cfg.energy_step, cur.energy_progress + pd.raw));
-    const pv = pd.energy_preview;
-    $("energy-preview").textContent = `本次擲出 ${pd.raw} 點，計入後：進度 ${pv.progress}/${S.cfg.energy_step}`
-      + (pv.gained ? `，能量 +${pv.gained}（共 ${pv.energy}）` : "") + "。選「反悔」時本次點數不計入。";
-    const grid = $("item-grid");
-    grid.innerHTML = "";
-    S.cfg.items.forEach((it) => {
-      const st = state.item_status[it.id];
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "item-btn" + (st.usable ? "" : " unusable");
-      b.dataset.item = it.id;
-      b.title = it.desc + (st.usable ? "" : `\n無法使用：${st.reason}`);
-      b.appendChild(Sprites.img("items", it.id));
-      const t = document.createElement("div");
-      t.innerHTML = `<div class="nm">${it.name}</div><div class="meta">⚡${it.cost}　持有 ×${cur.items[it.id]}</div>`;
-      b.appendChild(t);
-      b.addEventListener("click", () => useItem(it.id));
-      grid.appendChild(b);
-    });
-  }
-
-  function renderPlayers(state) {
+  function renderInfoPanel(state) {
     const box = $("players-panel");
     box.innerHTML = "";
     state.players.forEach((p) => {
@@ -224,23 +233,19 @@
       c.className = "pcard" + (p.id === state.current_player && state.phase !== "game_over" ? " active" : "");
       c.style.borderLeftColor = charColor(p.character);
       c.dataset.player = p.id;
-      const av = Sprites.img("characters", p.character, "av");
-      c.appendChild(av);
+      c.appendChild(Sprites.img("characters", p.character, "av"));
       const r1 = document.createElement("div");
       r1.className = "row1";
       r1.innerHTML = `<span>${p.name}・${charName(p.character)}</span><span class="pos">第 ${p.position} 格 / 第 ${p.layer} 層</span>`;
       const r2 = document.createElement("div");
       r2.className = "row2";
-      const mm = document.createElement("span");
-      mm.className = "mini-meter";
-      for (let i = 0; i < S.cfg.energy_step; i++) { const s = document.createElement("i"); if (i < p.energy_progress) s.className = "on"; mm.appendChild(s); }
-      r2.innerHTML = `<span>⚡能量 <b>${p.energy}</b></span>`;
-      r2.appendChild(mm);
-      r2.insertAdjacentHTML("beforeend", `<span class="muted">${p.energy_progress}/${S.cfg.energy_step}</span>`);
-      if (p.next_roll_modifier) r2.insertAdjacentHTML("beforeend", `<span class="flag-mod">下次擲骰：富貴險中求</span>`);
-      const rightCol = document.createElement("div");
-      rightCol.appendChild(r1); rightCol.appendChild(r2);
-      c.appendChild(rightCol);
+      r2.innerHTML = `<span>⚡能量 <b>${p.energy}</b></span><span class="muted">${p.energy_progress}/${S.cfg.energy_step}</span>`;
+      if (p.next_roll_modifier) r2.insertAdjacentHTML("beforeend", `<span class="flag-mod">下次擲骰：幸運骰子</span>`);
+      if (p.held) r2.insertAdjacentHTML("beforeend", `<span class="flag-held">舉著：${S.hiddenById[p.held].name}</span>`);
+      if (p.stun) r2.insertAdjacentHTML("beforeend", `<span class="flag-stun">💫 倒地，還要跳過 ${p.stun} 回合</span>`);
+      const col = document.createElement("div");
+      col.appendChild(r1); col.appendChild(r2);
+      c.appendChild(col);
       const inv = document.createElement("div");
       inv.className = "inv";
       S.cfg.items.forEach((it) => {
@@ -254,9 +259,6 @@
       c.appendChild(inv);
       box.appendChild(c);
     });
-  }
-
-  function renderLog(state) {
     const log = $("log");
     log.innerHTML = "";
     state.log.slice(-120).forEach((e) => {
@@ -266,11 +268,6 @@
       log.appendChild(d);
     });
     log.scrollTop = log.scrollHeight;
-  }
-
-  function renderBusy() {
-    document.querySelectorAll("#btn-roll, #btn-next, #btn-skip, .item-btn").forEach((b) => b.classList.toggle("busy", S.busy));
-    $("btn-roll").disabled = S.busy; $("btn-next").disabled = S.busy; $("btn-skip").disabled = S.busy;
   }
 
   function showVictory(state) {
@@ -286,53 +283,335 @@
     $("victory").hidden = false;
   }
 
+  function syncPreview() {
+    const st = S.state;
+    const m = S.ui.mode;
+    const hide = S.busy || S.animating || !st || st.phase !== "await_item" || !st.pending || S.ui.overview
+      || (m && ["slow", "swap"].includes(m.kind)) || S.ui.wheel;
+    S.renderer.setPreview(hide ? null : st.pending.preview_cell);
+  }
+
+  // ------------------------------------------------------------ 螢幕層小介面：顯示條件與位置
+  function visibility() {
+    const st = S.state, ui = S.ui;
+    const v = { dice: false, energy: false, actions: false, wheel: false };
+    if (!st || S.animating || st.phase === "game_over" || isGate(st) || ui.overview || ui.prompt) return v;
+    if (st.phase === "await_portal") return v;
+    if (ui.mode) return v;                                           // 指定目標／咚咚／慢走：隱藏輪盤與能量條
+    if (st.phase === "await_roll") { v.dice = true; v.energy = true; }
+    else if (st.phase === "await_item") {
+      if (ui.wheel) { v.wheel = true; v.energy = true; }
+      else { v.dice = true; v.energy = true; v.actions = true; }
+    }
+    return v;
+  }
+
+  function renderOverlays() {
+    const v = visibility();
+    S.vis = v;
+    $("dice-ui").hidden = !v.dice;
+    $("energy-ui").hidden = !v.energy;
+    $("actions-ui").hidden = !v.actions;
+    $("wheel-ui").hidden = !v.wheel;
+    if (v.wheel) renderWheel();
+    renderPrompt();
+    layoutOverlays();
+  }
+
+  function renderWheel() {
+    const st = S.state, cur = curPlayer(st), box = $("wheel-ui");
+    box.innerHTML = "";
+    S.cfg.items.forEach((it) => {
+      const stt = st.item_status[it.id];
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "wheel-slot" + (stt.usable ? "" : " unusable");
+      b.dataset.item = it.id;
+      b.title = `${it.name}：${it.desc}` + (stt.usable ? "" : `\n無法使用：${stt.reason}`);
+      const a = WHEEL_ANGLES[it.id] * Math.PI / 180;
+      b.style.left = (Math.cos(a) * WHEEL_RADIUS) + "px";
+      b.style.top = (Math.sin(a) * WHEEL_RADIUS) + "px";
+      b.appendChild(Sprites.img("items", it.id));
+      b.insertAdjacentHTML("beforeend", `<div class="w-name">${it.name}</div><div class="w-meta">⚡${it.cost}　×${cur.items[it.id]}</div>`);
+      b.addEventListener("click", (e) => { e.stopPropagation(); chooseItem(it.id); });
+      box.appendChild(b);
+    });
+  }
+
+  function layoutOverlays() {
+    const st = S.state;
+    if (!st || !S.renderer || !S.vis) return;
+    const v = S.vis;
+    const r = S.renderer.screenRect(st.current_player);
+    if (!r || !(r.width > 0)) return;
+    const stage = $("stage").getBoundingClientRect();
+    const cx = r.left + r.width / 2 - stage.left, cy = r.top + r.height / 2 - stage.top;
+    const held = S.renderer.heldRect(st.current_player);
+    const headTop = (held ? held.top : r.top) - stage.top;
+    if (v.dice) { const d = $("dice-ui"); d.style.left = cx + "px"; d.style.top = (headTop - 18) + "px"; }
+    if (v.energy) { const e = $("energy-ui"); e.style.left = cx + "px"; e.style.top = (r.bottom - stage.top + 12) + "px"; }
+    if (v.actions) { const a = $("actions-ui"); a.style.left = cx + "px"; a.style.top = cy + "px"; }
+    if (v.wheel) { const w = $("wheel-ui"); w.style.left = cx + "px"; w.style.top = cy + "px"; }
+    const p = S.ui.prompt;
+    if (p && !$("prompt-ui").hidden) {
+      const rect = p.anchor && p.anchor();
+      if (rect) { const el = $("prompt-ui"); el.style.left = (rect.left + rect.width / 2 - stage.left) + "px"; el.style.top = (rect.top - stage.top - 16) + "px"; }
+    }
+  }
+
+  // ------------------------------------------------------------ 提示列
+  function updateHint() {
+    const st = S.state, ui = S.ui;
+    let text = "", cancel = false;
+    if (!st) { $("hint-bar").hidden = true; return; }
+    if (st.phase === "game_over") text = "";
+    else if (st.phase === "turn_end") text = "本回合結果——點擊畫面任何地方，輪到下一位玩家";
+    else if (!ui.turnReady) text = `點擊畫面任何地方開始（先手：${curPlayer(st).name}）`;
+    else if (ui.overview) text = "全圖預覽——點擊任意位置回到角色";
+    else if (st.phase === "await_portal") text = "紅色的門：請點選要前往的出口格子（亮起的格子，可以選別人的門）";
+    else if (ui.mode) { text = ui.mode.hint || ""; cancel = !!ui.mode.cancelable; }
+    else if (ui.prompt) text = "";
+    else if (st.phase === "await_roll") {
+      const me = curPlayer(st);
+      text = ui.dice.mode === "spin" ? "再點一次骰子，讓它慢慢停下來" : (ui.dice.mode === "stopping" ? "" : "點擊頭上的骰子開始擲骰（點空白處可查看全圖）");
+      if (me.held && ui.dice.mode === "idle") text += "；點頭上的道具可使用或丟棄";
+      if (st.pull_info && ui.dice.mode === "idle") text += "；腳下的草可以點擊拔起";
+    } else if (st.phase === "await_item") text = ui.wheel ? "選擇要使用的道具（點空白處收起輪盤）" : "左邊：使用道具　右邊：直接移動";
+    $("hint-text").textContent = text;
+    $("mode-cancel").hidden = !cancel;
+    $("hint-bar").hidden = !text;
+  }
+
+  // ------------------------------------------------------------ 詢問泡泡（○ ✕）
+  function renderPrompt() {
+    const box = $("prompt-ui");
+    const p = S.ui.prompt;
+    if (!p) { box.hidden = true; box.innerHTML = ""; return; }
+    box.innerHTML = "";
+    const t = document.createElement("p");
+    t.textContent = p.text;
+    box.appendChild(t);
+    if (p.sub) { const sm = document.createElement("small"); sm.textContent = p.sub; box.appendChild(sm); }
+    const row = document.createElement("div");
+    row.className = "p-row";
+    p.buttons.forEach((b) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "p-btn " + b.cls;
+      btn.dataset.act = b.act;
+      btn.textContent = b.label;
+      btn.title = b.title || "";
+      btn.addEventListener("click", (e) => { e.stopPropagation(); b.fn(); });
+      row.appendChild(btn);
+    });
+    box.appendChild(row);
+    box.hidden = false;
+  }
+
+  function openPrompt(p) { S.ui.prompt = p; renderOverlays(); applyCamera(); updateHint(); }
+  function closePrompt() { S.ui.prompt = null; renderOverlays(); applyCamera(); updateHint(); }
+
+  // ------------------------------------------------------------ 地上的草 / 頭上的隱藏道具
+  function onSproutClick(cell) {
+    const st = S.state;
+    if (!st || S.busy || S.animating || st.phase !== "await_roll" || !S.ui.turnReady || S.ui.mode) return;
+    const me = curPlayer(st);
+    if (S.ui.overview) S.ui.overview = false;
+    if (me.position !== cell) { UI.toast("要站在草上，才能把地下的東西拔起來。"); return; }
+    const pi = st.pull_info;
+    if (!pi) { UI.toast("這一格沒有可以拔起的東西。"); return; }
+    if (!pi.can) { UI.toast(pi.reason); return; }
+    openPrompt({
+      cam: "cell", cell, text: "要把地下的東西拔起來嗎？",
+      sub: `花費 ${S.cfg.pull_cost} 點能量，並用掉本回合。`,
+      anchor: () => { const e = S.renderer.sproutEls[cell]; return e ? e.getBoundingClientRect() : null; },
+      buttons: [{ act: "yes", cls: "yes", label: "○", title: "拔起來", fn: () => act("api/pull") },
+        { act: "no", cls: "no", label: "✕", title: "不要", fn: closePrompt }],
+    });
+  }
+
+  function onHeldClick(pid) {
+    const st = S.state;
+    if (!st || S.busy || S.animating) return;
+    if (st.phase !== "await_roll" || pid !== st.current_player || !S.ui.turnReady) { UI.toast("只有輪到自己、準備擲骰前，才能處理頭上的道具。"); return; }
+    if (S.ui.mode) return;
+    S.ui.overview = false;
+    const info = curPlayer(st).held_info;
+    if (!info) return;
+    openPrompt({
+      cam: "follow", text: `要使用「${info.name}」嗎？`, sub: info.desc,
+      anchor: () => S.renderer.heldRect(pid),
+      buttons: [{ act: "yes", cls: "yes", label: "○", title: "使用", fn: useHeld },
+        { act: "drop", cls: "drop", label: "🗑", title: "丟棄", fn: () => act("api/discard_held") },
+        { act: "no", cls: "no", label: "✕", title: "取消", fn: closePrompt }],
+    });
+  }
+
+  async function useHeld() {
+    const st = S.state, cur = curPlayer(st), info = cur.held_info;
+    S.ui.prompt = null;
+    if (!info || !info.can_use) { UI.toast(`現在無法使用「${info ? info.name : ""}」：${info ? info.reason : ""}`); renderOverlays(); applyCamera(); updateHint(); return; }
+    if (info.item === "pow") { await act("api/use_held", {}); return; }                         // POW：直接使用
+    if (info.item === "portal") {
+      enterMode({ kind: "held_portal", cam: "wide", phase: "await_roll", cancelable: true, back: "none",
+        hint: "傳送門：請點選自己這一層、亮起的格子，藥水會丟到那裡變出你的門（點其他地方取消）" });
+      S.renderer.setCellTargets(info.cells, (cell) => act("api/use_held", { cell }));
+    } else if (info.item === "radish") {
+      enterMode({ kind: "held_radish", cam: "wide", phase: "await_roll", cancelable: true, back: "none",
+        hint: "大蘿蔔：請直接點選同一層的玩家棋子（點其他地方取消）" });
+      S.renderer.setTargets(info.targets, (pid) => act("api/use_held", { target: pid }));
+    }
+  }
+
+  // ------------------------------------------------------------ 目標選擇模式
+  function clearRendererUi() {
+    if (!S.renderer) return;
+    S.renderer.clearTargets(); S.renderer.clearCellTargets(); S.renderer.hidePlacement();
+  }
+  function enterMode(m) {
+    clearRendererUi();
+    S.ui.wheel = false;
+    S.ui.mode = m;
+    renderOverlays(); syncPreview(); applyCamera(); updateHint();
+  }
+  function cancelMode() {
+    const m = S.ui.mode;
+    if (!m) return;
+    clearRendererUi();
+    S.ui.mode = null;
+    if (m.back === "wheel") S.ui.wheel = true;                       // 道具指定對象 → 回到道具輪盤
+    renderOverlays(); syncPreview(); applyCamera(); updateHint();
+  }
+
+  function chooseItem(id) {
+    const st = S.state;
+    if (!st || S.busy || S.animating || st.phase !== "await_item") return;
+    const it = S.itemById[id], stt = st.item_status[id], cur = curPlayer(st);
+    if (!stt.usable) { UI.toast(`無法使用「${it.name}」：${stt.reason}`); return; }
+    if (id === "regret") { act("api/use_item", { item: id }, { dice: true, preSpin: 700 }); return; }      // 重骰
+    if (id === "rich_risk") { act("api/use_item", { item: id }); return; }                                // 幸運骰子：直接進入移動
+    if (id === "slow_walk") {
+      enterMode({ kind: "slow", cam: "follow", phase: "await_item", back: "wheel", cancelable: true,
+        hint: "慢走：點選亮起的格子決定前進或後退 1 格（點其他地方取消）" });
+      const cells = {}, labels = {};
+      if (cur.position < 40) { cells.forward = cur.position + 1; labels[cur.position + 1] = "前進"; }
+      if (cur.position > 1) { cells.back = cur.position - 1; labels[cur.position - 1] = "後退"; }
+      S.renderer.setCellTargets(Object.values(cells), (cell) => act("api/use_item", { item: id, direction: cell === cells.forward ? "forward" : "back" }), labels);
+      return;
+    }
+    if (id === "knockback" || id === "swap") {
+      enterMode({ kind: id === "swap" ? "swap" : "target", item: id, cam: "wide", phase: "await_item", back: "wheel", cancelable: true,
+        hint: id === "knockback" ? "擊退：請直接點選要擊退的玩家棋子（點其他地方取消）" : "大風吹：請直接點選要交換位置的玩家棋子（點其他地方取消）" });
+      const others = st.players.filter((p) => p.id !== cur.id).map((p) => p.id);
+      S.renderer.setTargets(others, (pid) => act("api/use_item", { item: id, target: pid }));
+      return;
+    }
+    if (id === "sigh_wall") {
+      const cell = cur.position - 1;
+      const notes = [];
+      if (S.cfg.vines[String(cell)] !== undefined || Object.values(S.cfg.vines).includes(cell)) notes.push("藤蔓會因此無法使用");
+      if (st.item_cells.includes(cell)) notes.push("會把這格的？方塊砸爛");
+      if ((st.hidden_revealed || []).includes(cell)) notes.push("會把這格的草砸爛");
+      if ((st.portals || []).some((d) => d.cell === cell)) notes.push("會把這格的門砸爛");
+      enterMode({ kind: "place", item: id, cam: "cell", cell, phase: "await_item", back: "wheel", cancelable: true,
+        hint: `咚咚：預計放置於第 ${cell} 格${notes.length ? "（" + notes.join("、") + "）" : ""}。點格子上方的 ✔ 確定、✘ 取消` });
+      S.renderer.showPlacement(cell, () => act("api/use_item", { item: id }), () => cancelMode());
+    }
+  }
+
+  function startPortalExit(state) {
+    S.ui.mode = { kind: "portal_exit", cam: "wide", phase: "await_portal", cancelable: false, back: "none", hint: "" };
+    S.renderer.setCellTargets(state.portal_options, (cell) => act("api/portal_exit", { cell }));
+  }
+
+  // ------------------------------------------------------------ 點擊空白處
+  function onBlank() {
+    const st = S.state, ui = S.ui;
+    if (!st || S.busy || S.animating || st.phase === "game_over") return;
+    if (isGate(st)) { passGate(); return; }                          // 回合結果／開局全圖 → 輪到下一位
+    if (ui.overview) { ui.overview = false; renderOverlays(); syncPreview(); applyCamera(); updateHint(); return; }
+    if (st.phase === "await_portal") return;
+    if (ui.prompt) { closePrompt(); return; }
+    if (ui.mode) { cancelMode(); return; }
+    if (ui.wheel) { ui.wheel = false; renderOverlays(); syncPreview(); updateHint(); return; }
+    if (["spin", "stopping"].includes(ui.dice.mode)) return;
+    ui.overview = true;                                               // 查看全圖
+    renderOverlays(); syncPreview(); applyCamera(); updateHint();
+  }
+
+  async function passGate() {
+    const st = S.state;
+    if (st.phase === "turn_end") { await act("api/end_turn"); return; }
+    S.ui.turnReady = true;
+    renderAll(S.state);
+  }
+
+  // ------------------------------------------------------------ 骰子點擊
+  async function onDiceClick(e) {
+    e.stopPropagation();
+    const st = S.state;
+    if (!st || S.busy || S.animating || st.phase !== "await_roll" || !S.ui.turnReady) return;
+    if (S.ui.dice.mode === "idle") {                                  // 第一次點：骰子開始轉動（鏡頭鎖定骰子）
+      setDiceMode("spin");
+      applyCamera(); updateHint();
+    } else if (S.ui.dice.mode === "spin") {                           // 再點一次：緩慢停下，點數由後端決定
+      await act("api/roll", {}, { dice: true });
+    }
+  }
+
   // ------------------------------------------------------------ 動作
   const BANNER_TYPES = { energy: "good", pickup: "gold", vine: "good", pipe: "good", barrier: "warn", blocked: "warn",
-    item: "gold", modifier: "warn", barrier_clear: "warn", win: "gold" };
+    item: "gold", modifier: "warn", barrier_clear: "warn", win: "gold", hidden_reveal: "gold", pull: "gold", discard: "warn",
+    pow: "warn", portal_place: "good", portal_arrive: "good", portal_use: "good", radish: "warn", stun_skip: "warn",
+    vine_blocked: "warn", bounce: "warn", smash: "warn", transport_blocked: "warn", door_remove: "warn", cheat: "gold" };
 
   function showBanners(events) {
     (events || []).filter((e) => BANNER_TYPES[e.type] && !(e.type === "item" && e.text.startsWith("✨"))).slice(0, 4)
       .forEach((e, i) => setTimeout(() => UI.banner(e.text, BANNER_TYPES[e.type]), i * 250));
   }
 
-  let diceTimer = null;
-  function startDice() {
-    $("dice").classList.add("rolling");
-    $("dice-text").textContent = "擲骰中…";
-    $("dice-sub").textContent = "";
-    diceTimer = setInterval(() => setDice(1 + Math.floor(Math.random() * 6)), 70);
-  }
-  function stopDice() { clearInterval(diceTimer); diceTimer = null; $("dice").classList.remove("rolling"); }
-
   async function act(path, extra, opts) {
     opts = opts || {};
     if (S.busy || !S.state) return false;
+    clearRendererUi();
+    S.ui.mode = null; S.ui.prompt = null; S.ui.wheel = false; S.ui.overview = false;
     S.busy = true;
-    renderBusy();
+    S.renderer.setPreview(null);
+    renderOverlays();
     const before = S.state;
+    const actor = before.current_player;
     let ok = false;
     try {
-      if (opts.dice) startDice();
-      const req = API.post(path, Object.assign({ game_id: before.game_id, version: before.version }, extra || {}));
-      const [res] = await Promise.all([req, opts.dice ? sleep(650) : Promise.resolve()]);
-      stopDice();
+      let res;
       if (opts.dice) {
+        S.ui.dice.mode === "spin" || setDiceMode("spin");
+        applyCamera();                                                  // 3：鎖定轉動的骰子
+        const [r] = await Promise.all([API.post(path, Object.assign({ game_id: before.game_id, version: before.version }, extra || {})), sleep(opts.preSpin || 0)]);
+        res = r;
         const rolls = res.events.filter((e) => e.type === "roll");
-        if (rolls.length) setDice(rolls[rolls.length - 1].value);
+        const last = rolls.length ? rolls[rolls.length - 1] : null;
+        if (last) await decelerateDice(last.modified ? 0 : last.value, last.modified ? last.movement : null);
+      } else {
+        res = await API.post(path, Object.assign({ game_id: before.game_id, version: before.version }, extra || {}));
       }
       S.state = res.state;
-      await Promise.race([S.renderer.play(res.animation), sleep(7000)]);
-      renderAll(res.state);
+      if (path === "api/end_turn" || path === "api/restart") S.ui.turnReady = true;
+      S.animating = true;
+      renderOverlays();
+      await Promise.race([S.renderer.play(res.animation, { actor }), sleep(20000)]);
+      if (res.state.phase === "turn_end") { S.renderer.camFollow(actor); await sleep(900); }   // 抵達目的地：鏡頭 2 停留一下，再切到回合結果的全圖預覽（1）
+      S.animating = false;
+      stopDiceTimer();
       showBanners(res.events);
       ok = true;
     } catch (e) {
-      stopDice();
+      S.animating = false;
       UI.toast(e.message);
       if (e.code === "no_game") { sessionStorage.removeItem("escape_game_id"); show("start"); }
       else if (["stale", "bad_phase"].includes(e.code)) await refresh();
     } finally {
-      S.busy = false;
-      if (S.state) renderAll(S.state);
+      S.busy = false; S.animating = false;
+      if (S.state) { if (S.state.phase === "await_roll" && S.ui.dice.mode !== "idle") S.ui.dice.mode = "idle"; renderAll(S.state); }
     }
     return ok;
   }
@@ -342,42 +621,6 @@
       const res = await API.get("api/state?game_id=" + encodeURIComponent(S.state.game_id));
       S.state = res.state;
     } catch (e) { /* act 的 catch 會處理 */ }
-  }
-
-  async function useItem(id) {
-    if (S.busy || !S.state || S.state.phase !== "await_item") return;
-    const it = S.itemById[id];
-    const st = S.state.item_status[id];
-    if (!st.usable) { UI.toast(`無法使用「${it.name}」：${st.reason}`); return; }
-    const cur = S.state.players[S.state.current_player];
-    const extra = { item: id };
-    if (it.needs === "direction") {
-      const dir = await UI.choose({
-        title: "慢走：選擇移動方向", body: "將取消本次擲骰的移動，改為只移動 1 格。",
-        options: [
-          { value: "forward", label: "前進 1 格", sub: `第 ${cur.position} 格 → 第 ${Math.min(40, cur.position + 1)} 格`, icon: Sprites.img("items", id) },
-          { value: "back", label: "後退 1 格", sub: `第 ${cur.position} 格 → 第 ${Math.max(1, cur.position - 1)} 格`, icon: Sprites.img("items", id) },
-        ],
-      });
-      if (!dir) return;
-      extra.direction = dir;
-    } else if (it.needs === "target") {
-      const others = S.state.players.filter((p) => p.id !== cur.id);
-      const t = await UI.choose({
-        title: `${it.name}：選擇目標玩家`,
-        body: id === "knockback" ? "指定的對手將立即後退 2 格。" : "將撤回本次移動，並與指定玩家交換位置。",
-        options: others.map((p) => ({ value: p.id, label: playerLabel(p), sub: `目前在第 ${p.position} 格`, icon: Sprites.img("characters", p.character) })),
-      });
-      if (t === null) return;
-      extra.target = t;
-    } else {
-      const ok = await UI.choose({
-        title: `使用「${it.name}」？`, body: `${it.desc}（消耗 ${it.cost} 能量，道具使用後不可復原）`,
-        options: [{ value: true, label: "確定使用", primary: true, icon: Sprites.img("items", id) }],
-      });
-      if (!ok) return;
-    }
-    await act("api/use_item", extra, { dice: id === "regret" });
   }
 
   async function confirmThen(title, body, fn) {
@@ -390,9 +633,11 @@
     try {
       const res = await API.post("api/restart", { game_id: S.state.game_id });
       $("victory").hidden = true;
+      resetUi(res.state, false);
       S.state = res.state;
       S.renderer.render(res.state, { snap: true });
       renderAll(res.state);
+      S.cam.snap();
       UI.toast("遊戲已重新開始，位置、道具與能量均已恢復初始狀態。", "info");
     } catch (e) {
       UI.toast(e.message);
@@ -406,52 +651,67 @@
     show("start");
   }
 
+  // ------------------------------------------------------------ 隱藏的開發者指令：↑↓↑↓←→←→ a b a b
+  function onKey(e) {
+    if (!S.state || !$("screen-game").classList.contains("active")) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
+    S.keys.push(k);
+    if (S.keys.length > CHEAT_SEQ.length) S.keys.shift();
+    if (S.keys.length === CHEAT_SEQ.length && S.keys.every((x, i) => x === CHEAT_SEQ[i])) {
+      S.keys = [];
+      const st = S.state;
+      if (S.cfg.cheat_enabled && !S.busy && !S.animating && ["await_roll", "await_item"].includes(st.phase) && S.ui.turnReady) act("api/cheat");
+    }
+  }
+
   // ------------------------------------------------------------ 初始化
   async function init() {
     UI.initModal();
     try {
       const [cfg] = await Promise.all([API.get("api/config"), Sprites.load()]);
       S.cfg = cfg;
-    } catch (e) {
-      UI.toast("載入失敗：" + e.message);
-      return;
-    }
-    cfg_index();
+    } catch (e) { UI.toast("載入失敗：" + e.message); return; }
+    S.cfg.characters.forEach((c) => { S.charById[c.id] = c; });
+    S.cfg.items.forEach((i) => { S.itemById[i.id] = i; });
+    S.cfg.hidden_items.forEach((i) => { S.hiddenById[i.id] = i; });
     buildTitle();
     buildCountScreen();
+    $("btn-use-item").appendChild(Sprites.img("ui", "item"));
+    $("btn-move").appendChild(Sprites.img("ui", "move"));
 
     $("btn-start").addEventListener("click", () => show("count"));
     $("btn-rules").addEventListener("click", () => UI.showRules(S.cfg));
-    $("btn-rules-game").addEventListener("click", () => UI.showRules(S.cfg));
+    $("btn-rules-game").addEventListener("click", (e) => { e.stopPropagation(); UI.showRules(S.cfg); });
     $("btn-count-back").addEventListener("click", () => show("start"));
     $("btn-chars-back").addEventListener("click", () => show("count"));
     $("btn-begin").addEventListener("click", beginGame);
-    $("btn-roll").addEventListener("click", () => act("api/roll", {}, { dice: true }));
-    $("btn-skip").addEventListener("click", () => act("api/skip_item"));
-    $("btn-next").addEventListener("click", () => act("api/end_turn"));
+    $("btn-info").addEventListener("click", () => { $("info-panel").hidden = !$("info-panel").hidden; });
+    $("info-close").addEventListener("click", () => { $("info-panel").hidden = true; });
+    $("dice-ui").addEventListener("click", onDiceClick);
+    $("btn-use-item").addEventListener("click", (e) => { e.stopPropagation(); if (S.busy || S.animating) return; S.ui.wheel = true; renderOverlays(); syncPreview(); updateHint(); });
+    $("btn-move").addEventListener("click", (e) => { e.stopPropagation(); if (S.state && S.state.phase === "await_item") act("api/skip_item"); });
+    $("mode-cancel").addEventListener("click", (e) => { e.stopPropagation(); cancelMode(); });
+    $("stage").addEventListener("click", onBlank);
     $("btn-restart").addEventListener("click", () => confirmThen("重新開始？", "目前的進度會消失，所有玩家的位置、道具與能量都會恢復初始狀態。", restart));
     $("btn-menu").addEventListener("click", () => confirmThen("回到主選單？", "目前的遊戲會結束。", toMenu));
     $("btn-again").addEventListener("click", restart);
     $("btn-victory-menu").addEventListener("click", toMenu);
     $("dbg-boost").addEventListener("click", () => act("api/debug/boost"));
     $("dbg-move").addEventListener("click", () => act("api/debug/move", { position: parseInt($("dbg-pos").value, 10) }));
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal").hidden) { if (S.ui.prompt) closePrompt(); else if (S.ui.mode && S.ui.mode.cancelable) cancelMode(); } });
 
     const gid = sessionStorage.getItem("escape_game_id");
     if (gid) {
       try {
         const res = await API.get("api/state?game_id=" + encodeURIComponent(gid));
-        enterGame(res.state);
+        enterGame(res.state, true);
         return;
       } catch (e) { sessionStorage.removeItem("escape_game_id"); }
     }
     show("start");
   }
 
-  function cfg_index() {
-    S.cfg.characters.forEach((c) => { S.charById[c.id] = c; });
-    S.cfg.items.forEach((i) => { S.itemById[i.id] = i; });
-  }
-
-  window.__escape = { S, act, useItem };   // 除錯／自動化測試用
+  window.__escape = { S, act, chooseItem, camMode: () => (S.cam ? S.cam.mode : null), camInfo: () => (S.renderer ? S.renderer.camInfo : null), camSettled: () => (S.cam ? S.cam.settled() : true) };
   document.addEventListener("DOMContentLoaded", init);
 })();

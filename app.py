@@ -10,13 +10,14 @@ from flask import Flask, jsonify, render_template, request
 from game import GameError, GameStore
 from game.board import build_layout
 from game.constants import (
-    BOARD_SIZE, CHARACTERS, ENERGY_STEP, ITEM_REFRESH_INTERVAL, ITEMS,
-    MAX_PLAYERS, MIN_PLAYERS, PIPES, RICH_RISK_MOVEMENT, VINES,
+    BOARD_SIZE, CHARACTERS, ENERGY_STEP, HIDDEN_ITEMS, ITEM_BLOCK_COUNT, ITEM_REFRESH_INTERVAL, ITEMS,
+    MAX_PLAYERS, MIN_PLAYERS, PIPES, PORTAL_EXIT_MAX_CELL, PULL_COST, RICH_RISK_MOVEMENT, VINES,
 )
 
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
 app.config["DEBUG_TOOLS"] = os.environ.get("ESCAPE_DEBUG", "") == "1"
+app.config["CHEAT_ENABLED"] = os.environ.get("ESCAPE_DISABLE_CHEAT", "") != "1"
 app.json.ensure_ascii = False
 
 store = GameStore()
@@ -93,14 +94,19 @@ def api_config():
         "board_size": BOARD_SIZE,
         "energy_step": ENERGY_STEP,
         "item_refresh_interval": ITEM_REFRESH_INTERVAL,
+        "item_block_count": ITEM_BLOCK_COUNT,
         "min_players": MIN_PLAYERS,
         "max_players": MAX_PLAYERS,
         "layout": build_layout(),
         "characters": [dict(id=k, **v) for k, v in CHARACTERS.items()],
         "items": [dict(id=k, **v) for k, v in ITEMS.items()],
+        "hidden_items": [dict(id=k, **v) for k, v in HIDDEN_ITEMS.items()],
+        "pull_cost": PULL_COST,
+        "portal_exit_max_cell": PORTAL_EXIT_MAX_CELL,
         "pipes": PIPES, "vines": VINES,
         "rich_risk": RICH_RISK_MOVEMENT,
         "debug": app.config["DEBUG_TOOLS"],
+        "cheat_enabled": app.config["CHEAT_ENABLED"],
     })
 
 
@@ -143,6 +149,34 @@ def api_end_turn():
     return act("end_turn")
 
 
+@app.route("/api/pull", methods=["POST"])
+def api_pull():
+    return act("pull")
+
+
+@app.route("/api/use_held", methods=["POST"])
+def api_use_held():
+    return act("use_held", "cell", "target")
+
+
+@app.route("/api/discard_held", methods=["POST"])
+def api_discard_held():
+    return act("discard_held")
+
+
+@app.route("/api/portal_exit", methods=["POST"])
+def api_portal_exit():
+    return act("portal_exit", "cell")
+
+
+@app.route("/api/cheat", methods=["POST"])
+def api_cheat():
+    # 隱藏的開發者指令（前端以 ↑↓↑↓←→←→abab 觸發）；設定環境變數 ESCAPE_DISABLE_CHEAT=1 可關閉
+    if not app.config["CHEAT_ENABLED"]:
+        raise GameError("not_found", "找不到此路徑。", 404)
+    return act("cheat")
+
+
 @app.route("/api/restart", methods=["POST"])
 def api_restart():
     return act("restart", require_version=False)
@@ -159,7 +193,32 @@ def api_debug_move():
     return act("debug_move", "position", debug_only=True)
 
 
+def _find_free_port(host, start, tries=20):
+    import socket
+    for port in range(start, start + tries):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind((host, port))
+                return port
+            except OSError:
+                continue
+    return start
+
+
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "5000"))
-    host = "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
+    # 本機：只綁 127.0.0.1（不會觸發防火牆詢問）；連接埠被占用時自動往後找。
+    # Render 用 gunicorn 啟動，不會走到這裡。
+    host = os.environ.get("HOST", "127.0.0.1")
+    requested = int(os.environ.get("PORT", "5000"))
+    port = _find_free_port(host, requested)
+    url = f"http://127.0.0.1:{port}"
+    if port != requested:
+        print(f"[NOTE] Port {requested} is busy, using {port} instead.")
+    print("=" * 60)
+    print(f"Open in Chrome: {url}")
+    print("=" * 60, flush=True)
+    if os.environ.get("ESCAPE_OPEN_BROWSER") == "1":
+        import threading
+        import webbrowser
+        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     app.run(host=host, port=port, debug=False, threaded=True)

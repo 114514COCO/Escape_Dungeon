@@ -9,7 +9,9 @@ from game import board
 from game.constants import ITEMS
 from tests.helpers import new_game
 
-ID_BY_NAME = {v["name"]: k for k, v in ITEMS.items()}
+# 原始 M.py 的中文名稱 -> 道具 id（V1.2 起三個道具改名：嘆息之壁→咚咚、富貴險中求→幸運骰子、奪捨→大風吹）
+ID_BY_NAME = {"慢走": "slow_walk", "反悔": "regret", "擊退": "knockback",
+              "富貴險中求": "rich_risk", "嘆息之壁": "sigh_wall", "奪捨": "swap"}
 
 
 def quiet(fn, *a, **k):
@@ -45,9 +47,8 @@ class ParityTests(unittest.TestCase):
         for name, cost in M.ITEM_COSTS.items():
             self.assertEqual(ITEMS[ID_BY_NAME[name]]["cost"], cost)
         self.assertEqual(set(ID_BY_NAME), set(M.ITEM_NAMES))
-        self.assertEqual({ITEMS[i]["name"] for i in ITEMS if ITEMS[i]["pickup"]}, set(M.SPECIAL_ITEMS))
-        initial = {ITEMS[i]["name"]: ITEMS[i]["initial"] for i in ITEMS if ITEMS[i]["initial"]}
-        self.assertEqual(initial, {"慢走": 1, "反悔": 1, "擊退": 1})
+        self.assertEqual({k for k, v in ITEMS.items() if v["initial"]}, {ID_BY_NAME[n] for n in ("慢走", "反悔", "擊退")})
+        self.assertEqual({ITEMS[ID_BY_NAME[n]]["name"] for n in M.SPECIAL_ITEMS}, {"幸運骰子", "咚咚", "大風吹"})
 
     def test_move_player_with_barriers(self):
         rnd = random.Random(1)
@@ -57,6 +58,8 @@ class ParityTests(unittest.TestCase):
             steps = rnd.randint(-12, 12)
             barriers = {rnd.randint(1, 40) for _ in range(rnd.randint(0, 3))}
             barriers.discard(old)
+            if old + steps > 40:                 # 超過終點：新規則（必須剛好抵達）與原始 M.py（直接停在 40）刻意不同，另有專屬測試
+                continue
             mp = {"name": "x", "position": old}
             quiet(M.move_player, mp, steps, set(barriers))
             g.players[0]["position"] = old
@@ -90,10 +93,14 @@ class ParityTests(unittest.TestCase):
             self.assertEqual(g.players[0]["position"], mp["position"], n)
 
     def test_sigh_wall_conditions(self):
+        """咚咚的放置條件刻意比原始 M.py 寬鬆（V1.4：可放在藤蔓起點與終點、？方塊、草、閒置的門）；
+        其餘情況（一般格、管道入口與終點、起終點、玩家、既有咚咚）仍須與原始行為完全一致。"""
+        from game.constants import VINE_ENTRANCES, VINE_EXITS
         snakes, ladders = M.create_transports()
         rnd = random.Random(3)
         g = new_game(3)
-        for _ in range(3000):
+        compared = relaxed = 0
+        for _ in range(4000):
             pos = rnd.randint(1, 40)
             others = [rnd.randint(1, 40), rnd.randint(1, 40)]
             items = {rnd.randint(1, 40) for _ in range(rnd.randint(0, 5))}
@@ -101,29 +108,48 @@ class ParityTests(unittest.TestCase):
             players = [{"name": "a", "position": pos, "placed_barriers": set()},
                        {"name": "b", "position": others[0], "placed_barriers": set()},
                        {"name": "c", "position": others[1], "placed_barriers": set()}]
-            bcopy = set(barriers)
-            ok = quiet(M.use_sigh_wall, players[0], players, snakes, ladders, set(items), bcopy)
+            ok = quiet(M.use_sigh_wall, players[0], players, snakes, ladders, set(items), set(barriers))
             g.players[0]["position"], g.players[1]["position"], g.players[2]["position"] = pos, others[0], others[1]
             g.item_cells = set(items)
+            g.hidden = {}
             g.barriers = {b: 1 for b in barriers}
-            self.assertEqual(g._sigh_wall_problem(g.players[0]) is None, bool(ok),
-                             (pos, others, items, barriers))
+            mine = g._sigh_wall_problem(g.players[0]) is None
+            target = pos - 1
+            if target in VINE_ENTRANCES or target in VINE_EXITS or target in items:       # 刻意放寬的情況（藤蔓起點／終點、？方塊）
+                relaxed += 1
+                if ok:
+                    self.assertTrue(mine, (pos, others, items, barriers))     # 原始允許的，新版一定也允許
+                continue
+            compared += 1
+            self.assertEqual(mine, bool(ok), (pos, others, items, barriers))
+        self.assertGreater(compared, 1500)
+        self.assertGreater(relaxed, 50)
 
-    def test_spawn_items_identical_with_same_seed(self):
+    def test_spawn_items_follow_eligibility(self):
+        """V1.3：？方塊增為 6 個（每層至少 1 個），且可生成在管道／藤蔓「終點」；入口、起終點、玩家仍不行。
+        原始 M.py 的結果（只在非傳送點格子）必然是新版可生成範圍的子集。"""
+        from game.constants import ENTRANCE_CELLS, EXIT_CELLS
         snakes, ladders = M.create_transports()
-        for seed in range(200):
+        seen_exit = False
+        for seed in range(300):
             rnd = random.Random(seed ^ 0xABC)
             positions = [rnd.randint(1, 40) for _ in range(rnd.randint(2, 4))]
             players = [{"position": p} for p in positions]
             random.seed(seed)
-            expected = quiet(M.spawn_items, players, snakes, ladders)
+            original = quiet(M.spawn_items, players, snakes, ladders)
             g = new_game(len(positions), seed=seed)
             g.rng = random.Random(seed)
             for pl, pos in zip(g.players, positions):
                 pl["position"] = pos
+            g.hidden = {}
             g._begin()
             g._spawn_items()
-            self.assertEqual(g.item_cells, expected, seed)
+            forbidden = set(ENTRANCE_CELLS) | set(positions) | {1, 40}
+            self.assertFalse(g.item_cells & forbidden, seed)
+            self.assertFalse(original & forbidden, seed)
+            self.assertEqual(len(g.item_cells), 6)
+            seen_exit |= bool(g.item_cells & EXIT_CELLS)
+        self.assertTrue(seen_exit)
 
     def test_rich_risk_table(self):
         from game.constants import RICH_RISK_MOVEMENT

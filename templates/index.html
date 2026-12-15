@@ -51,63 +51,40 @@
     </div>
   </section>
 
-  <!-- 4. 遊戲畫面 -->
+  <!-- 4. 遊戲畫面：全螢幕舞台 + 鏡頭；沒有側邊 HUD -->
   <section id="screen-game" class="screen" data-screen="game">
-    <header class="topbar">
-      <div class="brand">逃離地宮</div>
-      <div class="badge" id="round-badge">第 1 回合</div>
-      <div class="badge turn" id="turn-chip"></div>
-      <div class="badge muted-badge" id="refresh-info"></div>
-      <div class="spacer"></div>
+    <div id="stage">
+      <div id="world">
+        <div id="castle-bg"></div>
+        <div id="board" aria-label="遊戲棋盤"></div>
+      </div>
+      <!-- 螢幕層：跟著角色移動的小介面（骰子、能量條、行動按鈕、道具輪盤、詢問泡泡） -->
+      <div id="ui-layer">
+        <div id="dice-ui" class="dice-ui" hidden></div>
+        <div id="energy-ui" class="energy-ui" hidden></div>
+        <div id="actions-ui" class="actions-ui" hidden>
+          <button id="btn-use-item" class="act-btn left" type="button" title="使用道具"></button>
+          <button id="btn-move" class="act-btn right" type="button" title="直接移動"></button>
+        </div>
+        <div id="wheel-ui" class="wheel-ui" hidden></div>
+        <div id="prompt-ui" class="prompt-ui" hidden></div>
+      </div>
+    </div>
+
+    <div id="hud-round" class="hud-round"><small>ROUND</small><b id="round-num">1</b><span id="round-who"></span></div>
+    <div id="menu-bar" class="menu-bar">
+      <button class="btn tiny" id="btn-info" type="button">玩家資訊</button>
       <button class="btn tiny" id="btn-rules-game" type="button">規則</button>
       <button class="btn tiny" id="btn-restart" type="button">重新開始</button>
       <button class="btn tiny" id="btn-menu" type="button">主選單</button>
-    </header>
-
-    <div class="game-layout">
-      <div class="board-area">
-        <div id="board" aria-label="遊戲棋盤"></div>
-        <div class="legend" id="legend"></div>
-      </div>
-
-      <aside class="side">
-        <div class="panel" id="turn-panel">
-          <div class="turn-who" id="turn-who"></div>
-          <div class="dice-row">
-            <div class="dice" id="dice" aria-label="骰子"></div>
-            <div class="dice-info">
-              <div id="dice-text" class="dice-text">按下「擲骰」開始你的回合</div>
-              <div id="dice-sub" class="dice-sub"></div>
-            </div>
-          </div>
-          <div class="turn-actions">
-            <button class="btn big" id="btn-roll" type="button">擲骰</button>
-            <button class="btn big next" id="btn-next" type="button" hidden>下一位玩家 ▶</button>
-          </div>
-          <p class="hint" id="turn-hint"></p>
-        </div>
-
-        <div class="panel" id="item-panel" hidden>
-          <h3>要使用道具嗎？</h3>
-          <div class="energy-box">
-            <div class="energy-line"><span>目前能量</span><b id="energy-now">0</b>
-              <span class="muted">進度 <b id="energy-prog">0</b>/9</span></div>
-            <div class="meter" id="energy-meter"></div>
-            <div class="energy-preview" id="energy-preview"></div>
-          </div>
-          <div class="item-grid" id="item-grid"></div>
-          <button class="btn wide-btn" id="btn-skip" type="button">不使用道具，直接移動</button>
-        </div>
-
-        <div class="panel" id="players-panel"></div>
-
-        <div class="panel grow" id="log-panel">
-          <h3>事件訊息</h3>
-          <div class="log" id="log"></div>
-        </div>
-      </aside>
     </div>
-
+    <div id="hint-bar" class="hint-bar" hidden><span id="hint-text"></span><button class="btn tiny" id="mode-cancel" type="button" hidden>取消</button></div>
+    <div id="info-panel" class="info-panel panel" hidden>
+      <div class="info-head"><h3>玩家資訊</h3><button class="btn tiny" id="info-close" type="button">關閉</button></div>
+      <div id="players-panel"></div>
+      <h3>事件訊息</h3>
+      <div class="log" id="log"></div>
+    </div>
     <div id="debug-panel" class="debug-panel" hidden>
       <b>開發者工具</b>
       <button class="btn tiny" id="dbg-boost" type="button">全員 +10 能量與全套道具（跳過回合）</button>
@@ -150,6 +127,7 @@
     </div>
   </div>
 
+  <div id="held-tip" class="held-tip" hidden></div>
   <div id="banners" class="banners" aria-live="polite"></div>
   <div id="toasts" class="toasts" aria-live="assertive"></div>
 </div>
@@ -161,6 +139,7 @@
 -->
 <script src="{{ url_for('static', filename='js/api.js') }}"></script>
 <script src="{{ url_for('static', filename='js/sprites.js') }}"></script>
+<script src="{{ url_for('static', filename='js/camera.js') }}"></script>
 <script src="{{ url_for('static', filename='js/board_renderer_2d.js') }}"></script>
 <script src="{{ url_for('static', filename='js/ui.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
