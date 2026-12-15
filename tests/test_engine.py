@@ -3,12 +3,17 @@ import unittest
 from tests.helpers import FakeRng, clear_items, new_game  # noqa: F401
 from game import Game, GameError
 from game.board import get_cell_number, get_layer, get_position
-from game.constants import ITEMS, ITEM_REFRESH_INTERVAL, PIPES, VINES
+from game.constants import ITEMS, ITEM_REFRESH_INTERVAL, PIPES, VINES, ITEM_IDS
 
 
 def transports():
     from game.board import transport_cells
     return transport_cells()
+
+
+def entrances():
+    from game.constants import ENTRANCE_CELLS
+    return ENTRANCE_CELLS
 
 
 class StartTests(unittest.TestCase):
@@ -37,14 +42,21 @@ class StartTests(unittest.TestCase):
             Game(["red", "bowser"])
 
     def test_initial_spawn_rules(self):
-        for seed in range(50):
+        for seed in range(60):
             g = new_game(4, seed=seed)
-            self.assertEqual(len(g.item_cells), 4)
-            layers = sorted(get_layer(c) for c in g.item_cells)
-            self.assertEqual(layers, [1, 2, 3, 4])
+            self.assertEqual(len(g.item_cells), 6)                       # 場上 6 個？方塊
+            layers = {get_layer(c) for c in g.item_cells}
+            self.assertEqual(layers, {1, 2, 3, 4}, "每層至少要有一個")
             for c in g.item_cells:
-                self.assertNotIn(c, transports())
+                self.assertNotIn(c, entrances())                        # 入口不行；管道／藤蔓終點可以
                 self.assertNotIn(c, (1, 40))
+                self.assertNotIn(c, {p["position"] for p in g.players})
+            self.assertEqual(len(g.hidden), 2)                           # 2 個隱藏道具的觸發點
+            for c, h in g.hidden.items():
+                self.assertNotIn(c, entrances())
+                self.assertNotIn(c, (1, 40))
+                self.assertNotIn(c, g.item_cells)
+                self.assertFalse(h["revealed"])
 
 
 class BoardTests(unittest.TestCase):
@@ -132,10 +144,10 @@ class RollMoveTests(unittest.TestCase):
         p = g.players[0]
         self.assertEqual((p["energy"], p["energy_progress"]), (1, 0))
 
-    def test_clamp_and_win(self):
-        g = new_game(2, dice=[6])
+    def test_exact_finish_wins(self):
+        g = new_game(2, dice=[4])
         clear_items(g)
-        g.players[0]["position"] = 38
+        g.players[0]["position"] = 36
         g.roll(); g.skip_item()
         self.assertEqual(g.players[0]["position"], 40)
         self.assertEqual(g.phase, "game_over")
@@ -144,14 +156,82 @@ class RollMoveTests(unittest.TestCase):
             with self.assertRaises(GameError):
                 fn()
 
-    def test_exact_win_and_no_win_at_39(self):
-        g = new_game(2, dice=[1, 1])
+    def test_overshoot_returns_to_start_and_walks_remaining(self):
+        # 38 + 6：走 2 步到 40，剩 4 步 → 傳送回起點再走 4 格 → 第 5 格（藤蔓入口）→ 25
+        g = new_game(2, dice=[6])
+        clear_items(g)
+        g.players[0]["position"] = 38
+        g.roll()
+        self.assertEqual(g.to_dict()["pending"]["preview_cell"], 5)
+        res = g.skip_item()
+        self.assertEqual(g.players[0]["position"], 25)
+        self.assertIsNone(g.winner)
+        self.assertEqual(g.phase, "turn_end")
+        kinds = [a["kind"] for a in res["animation"] if a["type"] == "move"]
+        self.assertEqual(kinds, ["walk", "return", "walk", "vine"])
+        self.assertTrue(any(e["type"] == "bounce" for e in res["events"]))
+
+    def test_overshoot_variants(self):
+        for pos, d, expect in [(39, 2, 2), (39, 6, 6), (37, 4, 2), (35, 6, 2), (36, 5, 2), (38, 4, 3)]:
+            # 剩餘 = pos + d - 40；落點 = 1 + 剩餘（可能再遇到傳送）
+            g = new_game(2, dice=[d])
+            clear_items(g)
+            g.players[0]["position"] = pos
+            g.roll(); g.skip_item()
+            remain = pos + d - 40
+            land = 1 + remain
+            from game.constants import PIPES, VINES
+            land = {**PIPES, **VINES}.get(land, land)
+            self.assertEqual(g.players[0]["position"], land, (pos, d))
+
+    def test_land_exactly_on_39_does_not_win(self):
+        g = new_game(2, dice=[1])
         clear_items(g)
         g.players[0]["position"] = 38
         g.roll(); g.skip_item()
         self.assertEqual(g.players[0]["position"], 39)
-        self.assertEqual(g.phase, "turn_end")
         self.assertIsNone(g.winner)
+
+    def test_walking_backward_from_start_never_wraps_to_goal(self):
+        g = new_game(2, dice=[1])
+        clear_items(g)
+        g.players[0]["next_roll_modifier"] = True          # 1 → -9
+        g.players[0]["position"] = 1
+        g.roll(); g.skip_item()
+        self.assertEqual(g.players[0]["position"], 1)
+        g = new_game(2, dice=[1])
+        clear_items(g)
+        g.players[0]["next_roll_modifier"] = True
+        g.players[0]["position"] = 5
+        g.roll(); g.skip_item()
+        self.assertEqual(g.players[0]["position"], 1)       # 後退停在起點，不會回到終點
+
+    def test_overshoot_second_leg_blocked_by_barrier(self):
+        g = new_game(2, dice=[6])
+        clear_items(g)
+        g.players[0]["position"] = 38
+        g.barriers = {4: 1}                                  # 起點後第 2 段路徑上有咚咚
+        g.roll()
+        self.assertEqual(g.to_dict()["pending"]["preview_cell"], 3)
+        g.skip_item()
+        self.assertEqual(g.players[0]["position"], 3 if 3 not in PIPES and 3 not in VINES else 3)
+
+    def test_overshoot_first_leg_blocked_by_barrier_no_bounce(self):
+        g = new_game(2, dice=[6])
+        clear_items(g)
+        g.players[0]["position"] = 36
+        g.barriers = {39: 1}
+        g.roll(); g.skip_item()
+        self.assertEqual(g.players[0]["position"], 38 if 38 not in PIPES else 23)
+
+    def test_slow_walk_forward_from_39_wins(self):
+        g = new_game(2, dice=[3])
+        clear_items(g)
+        g.players[0]["position"] = 39
+        g.players[0]["energy"] = 1
+        g.roll()
+        g.use_item("slow_walk", direction="forward")
+        self.assertEqual(g.winner, 0)
 
     def test_cannot_go_below_one(self):
         g = new_game(2, dice=[1])
@@ -195,24 +275,28 @@ class TransportTests(unittest.TestCase):
 
 class ItemSpawnPickupTests(unittest.TestCase):
     def test_pickup(self):
-        for item in ("rich_risk", "sigh_wall", "swap"):
+        for item in ITEM_IDS:                                # ？方塊可抽到全部六種道具
             g = new_game(2, dice=[3], choices=[item])
             g.item_cells = {4}
+            before = g.players[0]["items"][item]
             g.roll(); g.skip_item()
             p = g.players[0]
-            self.assertEqual(p["items"][item], 1)
+            self.assertEqual(p["items"][item], before + 1, item)
             self.assertNotIn(4, g.item_cells)
 
-    def test_pickup_only_from_special_pool(self):
+    def test_pickup_pool_covers_all_six(self):
         got = set()
-        for seed in range(80):
+        for seed in range(200):
             g = new_game(2, dice=[3], seed=seed)
             g.item_cells = {4}
+            g.hidden = {}
             g.roll(); g.skip_item()
-            extra = {k: v for k, v in g.players[0]["items"].items() if v > ({"slow_walk": 1, "regret": 1, "knockback": 1}.get(k, 0))}
-            self.assertEqual(sum(extra.values()), 1)
-            got |= set(extra)
-        self.assertEqual(got, {"rich_risk", "sigh_wall", "swap"})
+            p = g.players[0]
+            initial = {k: ITEMS[k]["initial"] for k in ITEM_IDS}
+            extra = {k for k in ITEM_IDS if p["items"][k] > initial[k]}
+            self.assertEqual(len(extra), 1)
+            got |= extra
+        self.assertEqual(got, set(ITEM_IDS))
 
     def test_item_cells_untouched_when_not_landed(self):
         g = new_game(2, dice=[3])
@@ -227,12 +311,11 @@ class ItemSpawnPickupTests(unittest.TestCase):
             g.players[0]["items"]["swap"] += 1
         self.assertEqual(g.players[0]["items"]["swap"], 30)
 
-    def test_refresh_interval(self):
-        self.assertEqual(ITEM_REFRESH_INTERVAL, 3)
-        g = new_game(2, dice=[1] * 40)
-        first = set(g.item_cells)
-        spawn_rounds = []
-        for _ in range(7 * 2):
+    def test_refresh_interval_is_four_rounds(self):
+        self.assertEqual(ITEM_REFRESH_INTERVAL, 4)
+        g = new_game(2, dice=[1] * 80)
+        spawn_rounds, hidden_rounds = [], []
+        for _ in range(9 * 2):
             before = len(g.log)
             rnd = g.round
             g.roll(); g.skip_item()
@@ -242,21 +325,28 @@ class ItemSpawnPickupTests(unittest.TestCase):
             for e in g.log[before:]:
                 if e["type"] == "spawn":
                     spawn_rounds.append(rnd)
-        self.assertEqual(spawn_rounds, [3, 6])
-        self.assertEqual(len(first), 4)
+                if e["type"] == "hidden_spawn":
+                    hidden_rounds.append(rnd)
+        self.assertEqual(spawn_rounds, [4, 8])
+        self.assertEqual(hidden_rounds, [])                    # 隱藏道具不再依回合刷新（改為觸發點機制）
 
-    def test_refresh_replaces_items_and_respects_rules(self):
-        g = new_game(3, dice=[1] * 30, seed=5)
-        g.players[1]["position"] = 12
-        for _ in range(9):
-            g.roll(); g.skip_item(); g.end_turn()      # 3 位玩家 x 3 回合
-        self.assertEqual(g.round, 4)
-        occupied = {p["position"] for p in g.players}
-        # 刷新發生在第 3 回合結束時，當時玩家的位置不可有道具
-        self.assertEqual(len(g.item_cells), 4)
-        for c in g.item_cells:
-            self.assertNotIn(c, transports())
-            self.assertNotIn(c, (1, 40))
+    def test_refresh_keeps_six_blocks_one_per_layer(self):
+        for seed in range(40):
+            g = new_game(4, dice=[1] * 200, seed=seed)
+            for _ in range(4 * 4):                         # 4 回合 x 4 人
+                g.roll(); g.skip_item(); g.end_turn()
+            self.assertEqual(g.round, 5)
+            self.assertEqual(len(g.item_cells), 6, seed)
+            self.assertEqual({get_layer(c) for c in g.item_cells}, {1, 2, 3, 4}, seed)
+            for c in g.item_cells:
+                self.assertNotIn(c, entrances())
+                self.assertNotIn(c, (1, 40))
+            revealed = [c for c, h in g.hidden.items() if h["revealed"]]
+            # 新規則：不是「2 個觸發點」，就是「1 株已長出的草」
+            self.assertTrue((len(g.hidden) == 2 and not revealed) or (len(g.hidden) == 1 and len(revealed) == 1), seed)
+            for c in g.hidden:
+                self.assertNotIn(c, g.item_cells)
+                self.assertNotIn(c, entrances())
 
 
 class SlowWalkTests(unittest.TestCase):
@@ -292,14 +382,25 @@ class SlowWalkTests(unittest.TestCase):
         self.assertEqual(snap, snap2)
         self.assertEqual(g.phase, "await_item")
 
-    def test_energy_from_this_roll_counts(self):
+    def test_energy_from_this_roll_cannot_pay_but_is_credited_after_move(self):
+        # 進度 8 + 骰 1 會湊滿 1 能量，但要等移動後才入帳 → 本回合不能用來發動道具
         g = new_game(2, dice=[1])
         clear_items(g)
         p = g.players[0]
         p["energy_progress"] = 8
         g.roll()
-        g.use_item("slow_walk", direction="forward")   # 本次骰點補滿能量後才付費
-        self.assertEqual((p["energy"], p["energy_progress"]), (0, 0))
+        with self.assertRaises(GameError) as cm:
+            g.use_item("slow_walk", direction="forward")
+        self.assertEqual(cm.exception.code, "no_energy")
+        self.assertEqual((p["energy"], p["energy_progress"]), (0, 8))
+        # 已持有 1 能量時可發動；移動後本次骰點才計入（8+1=9 → +1 能量）
+        g = new_game(2, dice=[1])
+        clear_items(g)
+        p = g.players[0]
+        p["energy"], p["energy_progress"] = 1, 8
+        g.roll()
+        g.use_item("slow_walk", direction="forward")
+        self.assertEqual((p["energy"], p["energy_progress"]), (1, 0))    # -1 付費 +1 入帳
         self.assertEqual(p["position"], 2)
 
     def test_insufficient_energy(self):
@@ -350,7 +451,7 @@ class RegretTests(unittest.TestCase):
         self.assertEqual((p["energy"], p["energy_progress"]), (1, 1))   # 4+6=10 → +1 能量，進度 1，再扣 1
 
     def test_regret_does_not_apply_rich_risk_to_reroll(self):
-        # M.py：富貴險中求在「第一次擲骰」即被消耗，重擲不再套用
+        # M.py：幸運骰子在「第一次擲骰」即被消耗，重擲不再套用
         g = new_game(2, dice=[1, 4])
         clear_items(g)
         p = g.players[0]
@@ -510,9 +611,7 @@ class SighWallTests(unittest.TestCase):
         g = self.start(1); cases["none"] = g
         # 身後是傳送點（入口 / 出口）
         g = self.start(19); cases["pipe_in"] = g       # 身後 18
-        g = self.start(26); cases["vine_out"] = g      # 身後 25
-        # 身後有道具
-        g = self.start(10); g.item_cells = {9}; cases["item"] = g
+        g = self.start(4); cases["pipe_out"] = g       # 身後 3（管道終點）
         # 身後有玩家
         g = self.start(10); g.players[1]["position"] = 9; cases["player"] = g
         # 身後已有屏障
@@ -564,6 +663,136 @@ class SighWallTests(unittest.TestCase):
             g.use_item("sigh_wall")
         self.assertEqual(cm.exception.code, "no_energy")
         self.assertEqual(g.barriers, {})
+
+
+class SighWallV13Tests(unittest.TestCase):
+    """咚咚可放在藤蔓起點、？方塊（砸爛）、已長出的草（砸爛）。"""
+
+    def start(self, pos, energy=2, dice=1, n=3):
+        g = new_game(n, dice=[dice])
+        clear_items(g)
+        g.hidden = {}
+        p = g.players[0]
+        p["energy"], p["position"] = energy, pos
+        p["items"]["sigh_wall"] = 1
+        for i in range(1, n):
+            g.players[i]["position"] = 1
+        g.roll()
+        return g
+
+    def test_can_seal_a_vine_entrance(self):
+        for entrance in (5, 8, 29):
+            g = self.start(entrance + 1)
+            g.use_item("sigh_wall")
+            self.assertEqual(g.barriers, {entrance: 0}, entrance)
+
+    def test_sealed_vine_cannot_be_used(self):
+        # 咚咚在藤蔓起點 5：從 1 走 4 步會被擋在第 4 格，不會爬藤蔓
+        g = new_game(3, dice=[4])
+        clear_items(g)
+        g.barriers = {5: 1}
+        g.players[0]["position"] = 1
+        g.roll(); g.skip_item()
+        self.assertEqual(g.players[0]["position"], 4)
+        # 從上方往回退也過不去
+        g = new_game(3, dice=[2])
+        clear_items(g)
+        g.barriers = {8: 1}
+        g.players[0]["position"] = 12
+        g.players[0]["next_roll_modifier"] = True            # 2 → -6：12-6=6 會越過 8
+        g.roll(); g.skip_item()
+        self.assertEqual(g.players[0]["position"], 9)
+
+    def test_smashes_question_block(self):
+        g = self.start(10)
+        g.item_cells = {9, 22}
+        res = g.use_item("sigh_wall")
+        self.assertEqual(g.item_cells, {22})                  # 9 號？方塊被砸爛
+        self.assertEqual(g.barriers, {9: 0})
+        self.assertTrue(any(e["type"] == "smash" and e["what"] == "qblock" for e in res["events"]))
+        self.assertEqual([a["smash"] for a in res["animation"] if a["type"] == "barrier"], [["qblock"]])
+
+    def test_smash_does_not_give_the_item(self):
+        g = self.start(10)
+        g.item_cells = {9}
+        before = dict(g.players[0]["items"])
+        g.use_item("sigh_wall")
+        after = g.players[0]["items"]
+        self.assertEqual({k: before[k] - after[k] for k in before}, {"slow_walk": 0, "regret": 0, "knockback": 0, "rich_risk": 0, "sigh_wall": 1, "swap": 0})
+
+    def test_smashes_revealed_sprout_and_respawns_triggers(self):
+        g = self.start(10)
+        g.hidden = {9: {"type": "pow", "revealed": True}}
+        res = g.use_item("sigh_wall")
+        self.assertNotIn(9, g.hidden)
+        self.assertEqual(len(g.hidden), 2)                    # 草被砸爛：觸發點重新生成
+        self.assertTrue(all(not h["revealed"] for h in g.hidden.values()))
+        self.assertEqual(g.barriers, {9: 0})
+        self.assertNotIn(9, g.hidden)
+        self.assertEqual([a["smash"] for a in res["animation"] if a["type"] == "barrier"], [["sprout"]])
+
+    def test_unrevealed_trigger_is_not_smashed(self):
+        g = self.start(10)
+        g.hidden = {9: {"type": "pow", "revealed": False}, 20: {"type": "radish", "revealed": False}}
+        g.use_item("sigh_wall")
+        self.assertEqual(set(g.hidden), {9, 20})              # 地下的觸發點不受影響
+
+    def test_pipe_cells_always_forbidden_even_with_block_or_sprout(self):
+        """V1.4：管道的入口與終點一律不能放咚咚（即使上面有？方塊或草）。"""
+        for pos, why in [(19, "管道入口 18"), (35, "管道入口 34"), (39, "管道入口 38"), (4, "管道終點 3"),
+                         (15, "管道終點 14"), (24, "管道終點 23")]:
+            for extra in ("none", "block", "sprout"):
+                g = self.start(pos)
+                if extra == "block":
+                    g.item_cells = {pos - 1}
+                if extra == "sprout":
+                    g.hidden = {pos - 1: {"type": "pow", "revealed": True}}
+                with self.assertRaises(GameError, msg=f"{why}/{extra}") as cm:
+                    g.use_item("sigh_wall")
+                self.assertEqual(cm.exception.code, "bad_condition", f"{why}/{extra}")
+                self.assertEqual(g.barriers, {}, f"{why}/{extra}")
+                self.assertEqual(g.players[0]["energy"], 2)
+
+    def test_vine_exit_allowed_and_vine_becomes_unusable(self):
+        """V1.4：咚咚可放在藤蔓終點，藤蔓就無法使用，玩家抵達藤蔓起點只會停在該格。"""
+        for exit_cell, entrance in ((25, 5), (13, 8), (32, 29)):
+            for extra in ("none", "block", "sprout"):
+                g = self.start(exit_cell + 1)
+                if extra == "block":
+                    g.item_cells = {exit_cell}
+                if extra == "sprout":
+                    g.hidden = {exit_cell: {"type": "pow", "revealed": True}}
+                g.use_item("sigh_wall")
+                self.assertEqual(g.barriers, {exit_cell: 0}, (exit_cell, extra))
+                self.assertNotIn(exit_cell, g.item_cells)
+            # 對手走到藤蔓起點：停住、不能爬
+            g = new_game(3, dice=[entrance - 1 if entrance - 1 <= 6 else 3])
+            clear_items(g)
+            g.barriers = {exit_cell: 1}
+            start = entrance - (entrance - 1 if entrance - 1 <= 6 else 3)
+            g.players[0]["position"] = start
+            g.roll(); res = g.skip_item()
+            self.assertEqual(g.players[0]["position"], entrance, (exit_cell, entrance))
+            self.assertTrue(any(e["type"] == "transport_blocked" for e in res["events"]))
+
+    def test_door_is_smashed_by_sigh_wall(self):
+        g = self.start(10)
+        g.portals = {9: 1, 22: 2}
+        res = g.use_item("sigh_wall")
+        self.assertEqual(g.portals, {22: 2})                   # 只有被砸的那扇消失
+        self.assertEqual([a["smash"] for a in res["animation"] if a["type"] == "barrier"], [["door"]])
+        self.assertTrue(any(e["type"] == "smash" and e["what"] == "door" and e["owner"] == 1 for e in res["events"]))
+
+
+    def test_pipe_exit_blocked_by_barrier(self):
+        g = new_game(2, dice=[5])
+        clear_items(g)
+        g.barriers = {3: 1}                                    # 出口 3 被咚咚堵住
+        g.players[0]["position"] = 13
+        g.roll(); res = g.skip_item()
+        self.assertEqual(g.players[0]["position"], 18)         # 留在入口，沒掉進去
+        self.assertTrue(any(e["type"] == "transport_blocked" for e in res["events"]))
+        self.assertNotIn(g.players[0]["position"], g.barriers)
 
 
 class SwapTests(unittest.TestCase):
@@ -646,13 +875,164 @@ class ItemRulesTests(unittest.TestCase):
         st = g.item_status()
         self.assertTrue(st["slow_walk"]["usable"])
         self.assertFalse(st["sigh_wall"]["usable"])
-        self.assertIn("屏障", st["sigh_wall"]["reason"])
+        self.assertIn("咚咚", st["sigh_wall"]["reason"])
 
     def test_unknown_item(self):
         g = new_game(2, dice=[2])
         g.roll()
         with self.assertRaises(GameError):
             g.use_item("fireball")
+
+
+class EnergyTimingTests(unittest.TestCase):
+    """所有道具（含反悔）都只能用「擲骰前已入帳」的能量；本次骰點在移動後才入帳。"""
+
+    def test_every_item_rejects_energy_that_this_roll_would_complete(self):
+        for item, kw, cost in [("slow_walk", {"direction": "forward"}, 1), ("regret", {}, 1),
+                               ("knockback", {"target_id": 1}, 2), ("rich_risk", {}, 1),
+                               ("sigh_wall", {}, 2), ("swap", {"target_id": 1}, 3)]:
+            g = new_game(2, dice=[6])
+            clear_items(g)
+            p = g.players[0]
+            p["energy"] = cost - 1                 # 差 1 點
+            p["energy_progress"] = 8               # 本次骰 6 會湊滿 1 點，但不算
+            p["position"] = 10
+            p["items"][item] = 1
+            g.roll()
+            with self.assertRaises(GameError, msg=item) as cm:
+                g.use_item(item, **kw)
+            self.assertEqual(cm.exception.code, "no_energy", item)
+            self.assertFalse(g.item_status()[item]["usable"], item)
+            self.assertEqual((p["energy"], p["energy_progress"]), (cost - 1, 8), item)
+
+    def test_energy_credit_happens_after_movement_events(self):
+        g = new_game(2, dice=[6])
+        clear_items(g)
+        p = g.players[0]
+        p["energy_progress"] = 8
+        g.roll()
+        res = g.skip_item()
+        types = [e["type"] for e in res["events"]]
+        self.assertLess(types.index("move"), types.index("energy"))
+        self.assertEqual((p["energy"], p["energy_progress"]), (1, 5))
+        # 下一個回合才能用
+        g.end_turn(); g.rng.dice = [2]; g.roll(); g.skip_item(); g.end_turn()
+        g.rng.dice = [2]
+        g.roll()
+        self.assertTrue(g.item_status()["slow_walk"]["usable"])
+
+    def test_item_movement_also_credits_after_move(self):
+        g = new_game(2, dice=[5])
+        clear_items(g)
+        p = g.players[0]
+        p["energy"] = 1
+        g.roll()
+        res = g.use_item("slow_walk", direction="forward")
+        types = [e["type"] for e in res["events"]]
+        self.assertLess(types.index("move"), types.index("status"))
+        self.assertEqual((p["energy"], p["energy_progress"]), (0, 5))
+
+
+class PreviewTests(unittest.TestCase):
+    def preview(self, pos, dice, modifier=False, barriers=None):
+        g = new_game(2, dice=[dice])
+        clear_items(g)
+        g.players[0]["position"] = pos
+        g.players[0]["next_roll_modifier"] = modifier
+        g.barriers = dict(barriers or {})
+        g.roll()
+        return g.to_dict()["pending"]["preview_cell"], g
+
+    def test_plain_destination(self):
+        self.assertEqual(self.preview(10, 3)[0], 13)
+        self.assertEqual(self.preview(36, 4)[0], 40)        # 剛好抵達終點
+        self.assertEqual(self.preview(38, 6)[0], 5)         # 超過終點 → 回起點再走剩下 4 格（落在藤蔓入口 5）
+        self.assertEqual(self.preview(3, 6)[0], 9)
+
+    def test_preview_is_transport_entrance_not_exit(self):
+        self.assertEqual(self.preview(1, 4)[0], 5)           # 藤蔓入口 5（不是 25）
+        self.assertEqual(self.preview(13, 5)[0], 18)         # 管道入口 18（不是 3）
+        self.assertEqual(self.preview(30, 4)[0], 34)
+        # 預覽不會改變實際狀態
+        c, g = self.preview(1, 4)
+        self.assertEqual(g.players[0]["position"], 1)
+
+    def test_preview_respects_barrier_and_rich_risk(self):
+        self.assertEqual(self.preview(6, 6, barriers={11: 1})[0], 10)
+        self.assertEqual(self.preview(20, 1, modifier=True)[0], 11)      # -9
+        self.assertEqual(self.preview(20, 6, modifier=True)[0], 29)      # +9 → 29（藤蔓入口）
+        self.assertEqual(self.preview(4, 1, modifier=True)[0], 1)        # 下限 1
+        c, g = self.preview(15, 1, modifier=True, barriers={10: 1})
+        self.assertEqual(c, 11)                                          # -9 被屏障擋在 10+1
+
+    def test_preview_matches_actual_landing_before_transport(self):
+        for pos in (1, 9, 13, 25, 33):
+            for d in range(1, 7):
+                c, g = self.preview(pos, d)
+                g.skip_item()
+                landed = g.players[0]["position"]
+                from game.constants import PIPES, VINES
+                self.assertEqual(landed, {**PIPES, **VINES}.get(c, c), (pos, d))
+
+    def test_roll_event_carries_movement(self):
+        g = new_game(2, dice=[2])
+        g.players[0]["next_roll_modifier"] = True
+        res = g.roll()
+        ev = [e for e in res["events"] if e["type"] == "roll"][0]
+        self.assertEqual((ev["value"], ev["movement"], ev["modified"]), (2, -6, True))
+        self.assertTrue(any(e["type"] == "modifier" for e in res["events"]))
+
+    def test_barrier_remove_animation(self):
+        g = new_game(2, dice=[1, 1, 1])
+        clear_items(g)
+        g.barriers = {9: 0}
+        res = g.roll()
+        self.assertEqual([a for a in res["animation"] if a["type"] == "barrier_remove"],
+                         [{"type": "barrier_remove", "cell": 9}])
+
+
+class CheatTests(unittest.TestCase):
+    """隱藏的開發者指令：目前玩家所有道具各 +5、能量 +20，只限輪到自己時。"""
+
+    def test_cheat_gives_items_and_energy_to_current_player_only(self):
+        g = new_game(3, dice=[3])
+        clear_items(g)
+        before1 = dict(g.players[1]["items"])
+        res = g.cheat()
+        p = g.players[0]
+        self.assertEqual(p["energy"], 20)
+        self.assertEqual(p["items"], {"slow_walk": 6, "regret": 6, "knockback": 6, "rich_risk": 5, "sigh_wall": 5, "swap": 5})
+        self.assertEqual(g.players[1]["items"], before1)
+        self.assertEqual(g.players[1]["energy"], 0)
+        self.assertTrue(any(e["type"] == "cheat" for e in res["events"]))
+        self.assertEqual(g.phase, "await_roll")
+
+    def test_cheat_also_works_after_rolling_and_stacks(self):
+        g = new_game(2, dice=[3])
+        clear_items(g)
+        g.roll()
+        g.cheat(); g.cheat()
+        self.assertEqual(g.players[0]["energy"], 40)
+        self.assertEqual(g.players[0]["items"]["swap"], 10)
+        self.assertEqual(g.phase, "await_item")
+        self.assertTrue(g.item_status()["swap"]["usable"])
+
+    def test_cheat_refused_outside_own_turn(self):
+        g = new_game(2, dice=[3])
+        clear_items(g)
+        g.roll(); g.skip_item()                                # turn_end
+        before = snap_energy(g)
+        with self.assertRaises(GameError):
+            g.cheat()
+        self.assertEqual(snap_energy(g), before)
+        g.players[0]["position"] = 39
+        g.phase = "game_over"
+        with self.assertRaises(GameError):
+            g.cheat()
+
+
+def snap_energy(g):
+    return [(p["energy"], dict(p["items"])) for p in g.players]
 
 
 class RestartTests(unittest.TestCase):
@@ -662,6 +1042,9 @@ class RestartTests(unittest.TestCase):
         g.players[0]["items"]["swap"] = 5
         g.players[0]["next_roll_modifier"] = True
         g.barriers[7] = 1
+        g.players[1]["held"] = "pow"
+        g.players[2]["stun"] = 1
+        g.portals = {12: 0}
         for _ in range(4):
             g.roll(); g.skip_item()
             if g.phase == "game_over":
@@ -676,8 +1059,14 @@ class RestartTests(unittest.TestCase):
         self.assertIsNone(g.winner)
         self.assertEqual(g.barriers, {})
         self.assertIsNone(g.pending)
-        self.assertEqual(len(g.item_cells), 4)
+        self.assertEqual(len(g.item_cells), 6)
+        self.assertEqual(len(g.hidden), 2)
+        self.assertFalse(any(h["revealed"] for h in g.hidden.values()))
+        self.assertEqual(g.portals, {})
+        self.assertIsNone(g.pending_portal)
         for p in g.players:
+            self.assertIsNone(p["held"])
+            self.assertEqual(p["stun"], 0)
             self.assertEqual(p["position"], 1)
             self.assertEqual((p["energy"], p["energy_progress"]), (0, 0))
             self.assertEqual(p["items"], {"slow_walk": 1, "regret": 1, "knockback": 1,

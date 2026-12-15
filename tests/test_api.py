@@ -64,7 +64,8 @@ class NewGame(ApiBase):
             self.assertEqual(len(st["players"]), n)
             self.assertEqual(st["phase"], "await_roll")
             self.assertEqual(st["round"], 1)
-            self.assertEqual(len(st["item_cells"]), 4)
+            self.assertEqual(len(st["item_cells"]), 6)
+            self.assertEqual(st["hidden_revealed"], [])
 
     def test_rejects_bad(self):
         for body in ({"characters": ["red"]}, {"characters": ["red"] * 2},
@@ -155,7 +156,7 @@ class Flow(ApiBase):
 
     def test_win_and_restart(self):
         g, _ = self.new(dice=[6])
-        g.players[0]["position"] = 36
+        g.players[0]["position"] = 34
         self.post("/api/roll", g)
         j = self.post("/api/skip_item", g).get_json()
         self.assertEqual(j["state"]["phase"], "game_over")
@@ -174,6 +175,29 @@ class Flow(ApiBase):
                                           "rich_risk": 0, "sigh_wall": 0, "swap": 0})
         self.assertEqual(st["barriers"], [])
         self.assertGreater(st["version"], 0)
+
+
+class CheatApi(ApiBase):
+    def test_cheat_route(self):
+        g, _ = self.new(dice=[2])
+        j = self.post("/api/cheat", g).get_json()
+        self.assertTrue(j["ok"])
+        me = j["state"]["players"][0]
+        self.assertEqual(me["energy"], 20)
+        self.assertEqual(me["items"]["swap"], 5)
+        self.assertEqual(j["state"]["players"][1]["energy"], 0)
+        self.assertTrue(self.c.get("/api/config").get_json()["cheat_enabled"])
+        self.post("/api/roll", g); self.post("/api/skip_item", g)
+        self.assertEqual(self.post("/api/cheat", g).status_code, 409)       # turn_end：不是行動階段
+
+    def test_cheat_can_be_disabled(self):
+        app_module.app.config["CHEAT_ENABLED"] = False
+        try:
+            g, _ = self.new()
+            self.assertEqual(self.post("/api/cheat", g).status_code, 404)
+            self.assertFalse(self.c.get("/api/config").get_json()["cheat_enabled"])
+        finally:
+            app_module.app.config["CHEAT_ENABLED"] = True
 
 
 class DebugGate(ApiBase):

@@ -45,9 +45,10 @@ def transport_cells():
     return cells
 
 
-def stair_cells():
-    """連接層與層的台階位置 (row, col)，對應原始地圖的 🔺。"""
-    return [(5, 9), (3, 0), (1, 9)]
+def ladder_slots():
+    """連接層與層的梯子位置（對應原始地圖的 🔺）。梯子不算格數，只標示往上走的方向。
+    回傳 (row, col, 起點格, 終點格)。"""
+    return [(5, 9, 10, 11), (3, 0, 20, 21), (1, 9, 30, 31)]
 
 
 def build_layout():
@@ -78,7 +79,19 @@ def build_layout():
     return {
         "rows": GRID_ROWS, "cols": GRID_COLS,
         "cells": cells,
-        "stairs": [{"row": r, "col": c} for r, c in stair_cells()],
+        "ladders": [{"row": r, "col": c, "from": a, "to": b} for r, c, a, b in ladder_slots()],
         "pipes": [{"from": a, "to": b} for a, b in PIPES.items()],
         "vines": [{"from": a, "to": b} for a, b in VINES.items()],
     }
+
+
+def cell_below(cell_number):
+    """正下方一層同一欄的格子；最下層回傳原格。"""
+    row, col = get_position(cell_number)
+    if row >= 6:
+        return cell_number
+    return get_cell_number(row + 2, col)
+
+
+def layer_cells(layer):
+    return list(range((layer - 1) * 10 + 1, layer * 10 + 1))
