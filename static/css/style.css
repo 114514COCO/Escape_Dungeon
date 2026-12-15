@@ -32,8 +32,8 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
   font-size: 16px; box-shadow: inset -4px -4px 0 var(--gold-d), inset 4px 4px 0 #fff0a0;
   transition: transform .05s; user-select: none;
 }
-.btn:hover:not(:disabled) { transform: translateY(-2px); filter: brightness(1.06); }
-.btn:active:not(:disabled) { transform: translateY(2px); }
+.btn:hover:not(:disabled) { filter: brightness(1.06); }
+.btn:active:not(:disabled) { filter: brightness(.92); }
 .btn:disabled, .btn.busy { filter: grayscale(.8) brightness(.7); cursor: not-allowed; }
 .btn.big { font-size: 20px; padding: 10px 26px; }
 .btn.small { font-size: 14px; padding: 6px 12px; }
@@ -121,11 +121,13 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .dice-ui .num { font-size: 32px; font-weight: 900; text-shadow: 2px 2px 0 #0003; }
 .dice-ui .num.neg { color: #c8281c; } .dice-ui .num.pos { color: #1c8a3a; } .dice-ui .num.unk { color: #7a4a08; }
 .dice-ui.idle { animation: diceidle 1.2s ease-in-out infinite alternate; }
+.dice-ui::before { content: ""; position: absolute; left: -26px; right: -26px; top: -26px; bottom: -12px; }   /* 隱形的加大點擊範圍 */
+.dice-ui.done::before { display: none; }
 .dice-ui.spin { animation: dicespin .22s linear infinite; }
 .dice-ui.stopping { animation: dicewobble .5s ease-out infinite; }
 .dice-ui.done { cursor: default; animation: none; }
 .dice-ui:not(.done):hover { filter: brightness(1.12); }
-@keyframes diceidle { from { margin-top: 0; } to { margin-top: -8px; } }
+@keyframes diceidle { from { filter: brightness(1); } to { filter: brightness(1.18); } }   /* 只閃亮，不上下移動 */
 @keyframes dicespin { 0% { transform: translate(-50%, -100%) rotate(0deg) scale(1.05); } 100% { transform: translate(-50%, -100%) rotate(360deg) scale(1.05); } }
 @keyframes dicewobble { 0%,100% { transform: translate(-50%, -100%) rotate(-8deg); } 50% { transform: translate(-50%, -100%) rotate(8deg); } }
 .dice-hint { position: absolute; transform: translate(-50%, -100%); font-size: 13px; color: #fff; background: #000a; padding: 2px 8px; white-space: nowrap; pointer-events: none; }
@@ -141,7 +143,7 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
   box-shadow: inset 0 0 0 3px #6a6ac0, 0 5px 0 #000a; cursor: pointer; animation: actpop .35s steps(5); }
 .act-btn img { width: 100%; height: 100%; display: block; }
 .act-btn.left { left: -78px; } .act-btn.right { left: 78px; background: #2f7a3a; box-shadow: inset 0 0 0 3px #6ee06e, 0 5px 0 #000a; }
-.act-btn:hover { filter: brightness(1.2); transform: translate(-50%, -54%); }
+.act-btn:hover { filter: brightness(1.2); }
 @keyframes actpop { from { transform: translate(-50%, -50%) scale(.2); } }
 .wheel-ui { position: absolute; width: 0; height: 0; }
 .wheel-slot { position: absolute; width: 84px; height: 84px; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -149,7 +151,7 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .wheel-slot img { width: 38px; height: 38px; }
 .wheel-slot .w-meta { font-size: 12px; color: #ffe066; line-height: 1.1; }
 .wheel-slot .w-name { font-size: 11px; line-height: 1; color: #d8d8ff; }
-.wheel-slot:hover { background: #4a4a96; transform: translate(-50%, -54%); }
+.wheel-slot:hover { background: #4a4a96; }
 .wheel-slot.unusable { opacity: .5; background: #26264a; }
 .wheel-slot.unusable .w-meta { color: #ff9a9a; }
 .prompt-ui { position: absolute; transform: translate(-50%, -100%); width: 260px; background: #fff; color: #111; border: 4px solid #111; border-radius: 10px;
@@ -161,7 +163,7 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .prompt-ui .p-row { display: flex; justify-content: center; gap: 14px; }
 .p-btn { width: 52px; height: 52px; border-radius: 50%; border: 4px solid #111; font-size: 28px; font-weight: 900; line-height: 1; cursor: pointer; box-shadow: 0 4px 0 #000a; }
 .p-btn.yes { background: #6ee06e; color: #0c3a0c; } .p-btn.no { background: #ff6a5a; color: #fff; } .p-btn.drop { background: #ffd23f; color: #3a2200; font-size: 22px; }
-.p-btn:hover { filter: brightness(1.12); transform: translateY(-2px); }
+.p-btn:hover { filter: brightness(1.12); }
 
 /* ---- 棋盤 ---- */
 #board { position: absolute; left: 150px; top: 60px; width: 1000px; height: 700px; container-type: inline-size; background: transparent; }   /* 1cqw = 10px；格子是懸空的方塊 */
@@ -344,11 +346,11 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .banners { position: fixed; left: 0; right: 0; top: 70px; z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
 .banner { padding: 8px 20px; font-size: 20px; background: #101030ee; color: #fff; border: 4px solid #ffd23f; box-shadow: 0 4px 0 #000; animation: slide 2.4s steps(12) forwards; }
 .banner.good { border-color: #6ee06e; } .banner.warn { border-color: #cda4ff; } .banner.gold { border-color: #ffd23f; }
-@keyframes slide { 0% { opacity: 0; transform: translateY(-14px); } 10%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes slide { 0% { opacity: 0; } 10%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 .toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 90; display: flex; flex-direction: column; gap: 8px; align-items: center; width: min(92vw, 560px); }
 .toast { padding: 10px 16px; font-size: 15px; background: #3a1010; border: 4px solid var(--bad); color: #fff; box-shadow: 0 4px 0 #000; animation: toastin .2s steps(3); width: 100%; }
 .toast.info { background: #10302a; border-color: #6ee06e; }
-@keyframes toastin { from { transform: translateY(10px); opacity: 0; } }
+@keyframes toastin { from { opacity: 0; } }
 .debug-panel { position: fixed; right: 10px; bottom: 10px; z-index: 30; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
   background: #3a1010; border: 3px dashed var(--bad); padding: 6px 10px; font-size: 12px; max-width: 70vw; }
 .debug-panel input { width: 60px; }
@@ -384,13 +386,12 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .piece.hung .sprite { animation: swing .7s ease-in-out infinite alternate; transform-origin: 50% 0; }
 @keyframes swing { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 .piece .held { position: absolute; left: 50%; top: -7.4cqw; width: 4.2cqw; transform: translateX(-50%); pointer-events: auto; cursor: help; z-index: 6;
-  animation: heldbob 1s ease-in-out infinite alternate; filter: drop-shadow(.2cqw .3cqw 0 #000a); }
+  filter: drop-shadow(.2cqw .3cqw 0 #000a); }
 .piece .held img { width: 100%; display: block; }
 .piece .held:hover { filter: drop-shadow(0 0 .6cqw #ffe066) brightness(1.15); }
-@keyframes heldbob { from { margin-top: 0; } to { margin-top: -.6cqw; } }
 
 /* 隱藏道具：草芽、紅門 */
-.token.sprout { width: 5.2cqw; z-index: 2; transform: translate(-50%, -100%); transform-origin: 50% 100%; animation: sway 1.6s ease-in-out infinite alternate; }
+.token.sprout { width: 5.2cqw; z-index: 12; transform: translate(-50%, -100%); transform-origin: 50% 100%; animation: sway 1.6s ease-in-out infinite alternate; }
 .token.sprout.pop { animation: sproutpop .55s steps(6) both, sway 1.6s ease-in-out .55s infinite alternate; }
 @keyframes sway { from { transform: translate(-50%, -100%) rotate(-7deg); } to { transform: translate(-50%, -100%) rotate(7deg); } }
 @keyframes sproutpop { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
@@ -448,9 +449,10 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 /* ================= V1.4：黑暗城堡內部、懸空方塊 ================= */
 #castle-bg { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#castle-bg .layer { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 #castle-bg .wall-fill { position: absolute; left: -900px; top: -700px; width: 3000px; height: 2400px; background: var(--wall) 0 0 / 64px 64px; image-rendering: pixelated; }
 #castle-bg .wall-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#000d, #0004 25%, #0003 60%, #0008); }
-#castle-bg .floor { position: absolute; left: -900px; top: 810px; width: 3000px; height: 700px; background: var(--floor) 0 0 / 64px 64px; image-rendering: pixelated;
+#castle-bg .floor { position: absolute; z-index: 3; left: -900px; top: 810px; width: 3000px; height: 700px; background: var(--floor) 0 0 / 64px 64px; image-rendering: pixelated;
   border-top: 6px solid #0c0818; box-shadow: inset 0 50px 70px -20px #000c; }
 #castle-bg .bg-pillar { position: absolute; width: 80px; }
 #castle-bg .bg-pillar .cap, #castle-bg .bg-pillar .base { position: absolute; left: 0; width: 80px; height: 32px; image-rendering: pixelated; }

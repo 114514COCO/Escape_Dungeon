@@ -137,28 +137,30 @@
       if (!c) return;
       c.innerHTML = "";
       const add = (cls, style, parent) => { const d = el("div", cls, parent || c); Object.assign(d.style, style); return d; };
-      add("wall-fill", {});
-      add("floor", {});
+      const far = add("layer layer-far", {}), mid = add("layer layer-mid", {});    // 視差層：遠景、中景
+      add("wall-fill", {}, far);
+      add("floor", {});                                                            // 地板與棋盤同速
       const sp = this.sprites;
       const FLOOR_Y = 810;
-      [-330, 70, 560, 1050, 1440].forEach((x) => {                       // 石柱
-        const top = -260, h = FLOOR_Y - top;
-        const pil = add("bg-pillar", { left: x + "px", top: top + "px", height: h + "px" });
+      [-330, 70, 560, 1050, 1440].forEach((x) => {                       // 石柱（中景；柱腳延伸到地板下方，錯位時不會懸空）
+        const top = -260, h = FLOOR_Y + 160 - top;
+        const pil = add("bg-pillar", { left: x + "px", top: top + "px", height: h + "px" }, mid);
         const cap = sp.img("bg", "pillar_cap", "cap"); cap.style.top = "0px"; pil.appendChild(cap);
-        const shaft = el("div", "shaft", pil); shaft.style.top = "32px"; shaft.style.height = (h - 64) + "px";
-        const base = sp.img("bg", "pillar_base", "base"); base.style.top = (h - 32) + "px"; pil.appendChild(base);
+        const shaft = el("div", "shaft", pil); shaft.style.top = "32px"; shaft.style.height = (h - 32) + "px";
         [[-60, 300], [-60, 620]].forEach(([dx, y]) => {                  // 柱旁火把
-          add("bg-torch", { left: (x + 16 + dx + 60) + "px", top: y + "px" });
+          add("bg-torch", { left: (x + 16 + dx + 60) + "px", top: y + "px" }, mid);
         });
       });
-      [[300, 40], [760, 40], [-140, 100], [1280, 100]].forEach(([x, y]) => {   // 拱窗與月光
-        add("bg-window-beam", { left: (x - 35) + "px", top: (y + 150) + "px" });
-        const w = sp.img("bg", "window", "bg-window"); w.style.left = x + "px"; w.style.top = y + "px"; c.appendChild(w);
+      [[300, 40], [760, 40], [-140, 100], [1280, 100]].forEach(([x, y]) => {   // 拱窗與月光（遠景）
+        add("bg-window-beam", { left: (x - 35) + "px", top: (y + 150) + "px" }, far);
+        const w = sp.img("bg", "window", "bg-window"); w.style.left = x + "px"; w.style.top = y + "px"; far.appendChild(w);
       });
-      [180, 620, 1010].forEach((x, i) => add("bg-chain", { left: x + "px", top: "-500px", height: (480 + i * 70) + "px" }));
-      [[10, -130], [1120, -140], [520, -150]].forEach(([x, y]) => {       // 旗幟
-        const b = sp.img("bg", "banner", "bg-banner"); b.style.left = x + "px"; b.style.top = y + "px"; c.appendChild(b);
+      [180, 620, 1010].forEach((x, i) => add("bg-chain", { left: x + "px", top: "-500px", height: (480 + i * 70) + "px" }, far));
+      [[10, -130], [1120, -140], [520, -150]].forEach(([x, y]) => {       // 旗幟（遠景）
+        const b = sp.img("bg", "banner", "bg-banner"); b.style.left = x + "px"; b.style.top = y + "px"; far.appendChild(b);
       });
+      this.parallaxLayers = [{ el: far, k: 0.55 }, { el: mid, k: 0.8 }];
+      if (this.camera) this.camera.setParallax(this.parallaxLayers);
     }
 
     buildLinks() {
@@ -466,12 +468,17 @@
     screenRect(pid) {
       const d = this.pieces[pid];
       if (!d) return null;
-      return d.querySelector(".sprite").getBoundingClientRect();
+      return this._noHop(d, d.querySelector(".sprite").getBoundingClientRect());
+    }
+    /** 扣掉角色待機彈跳（hop）造成的垂直位移：骰子、能量條等螢幕介面不跟著上下跳。 */
+    _noHop(d, r) {
+      const off = (parseFloat(getComputedStyle(d).marginTop) || 0) * ((this.camera && this.camera.zoom) || 1);
+      return { left: r.left, right: r.right, width: r.width, height: r.height, top: r.top - off, bottom: r.bottom - off };
     }
     heldRect(pid) {
       const d = this.pieces[pid];
       const h = d && d.querySelector(".held");
-      return h ? h.getBoundingClientRect() : null;
+      return h ? this._noHop(d, h.getBoundingClientRect()) : null;
     }
     camFollow(pid) { this.camInfo = { mode: "follow", pid }; if (this.camera) this.camera.follow(() => this.pieceWorld(pid)); }
     camFocusCell(cell) { this.camInfo = { mode: "focus", cell }; if (this.camera) this.camera.focus(() => this.cellWorld(cell)); }

@@ -77,6 +77,22 @@
       const tx = this.vw / 2 - this.x * z, ty = this.vh / 2 - this.y * z;
       this.world.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${z.toFixed(4)})`;
       this.zoom = z;
+      this.applyParallax(z);
+    }
+
+    /** 視差：layers = [{el, k}]，k=1 與世界同步、k<1 位移與縮放都比較小（看起來較遠）。
+     *  全圖（wide）時所有層完全對齊，鏡頭一移動／拉近才會錯位。 */
+    setParallax(layers) { this.layers = layers || []; this.applyParallax(Math.exp(this.lz)); }
+    applyParallax(z) {
+      if (!this.layers) return;
+      const cx0 = this.geo.worldW / 2, cy0 = this.geo.worldH / 2;
+      this.layers.forEach((L) => {
+        const k = L.k;
+        const x2 = cx0 + k * (this.x - cx0), y2 = cy0 + k * (this.y - cy0);
+        const z2 = this.zFit * Math.pow(z / this.zFit, k);
+        const s = z2 / z;
+        L.el.style.transform = `translate(${(this.x - x2 * s).toFixed(2)}px, ${(this.y - y2 * s).toFixed(2)}px) scale(${s.toFixed(4)})`;
+      });
     }
 
     settled() {

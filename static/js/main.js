@@ -101,6 +101,7 @@
       colors: Object.fromEntries(S.cfg.characters.map((c) => [c.id, c.color])),
     });
     S.renderer.camera = S.cam;
+    if (S.renderer.parallaxLayers) S.cam.setParallax(S.renderer.parallaxLayers);
     S.renderer.onHeldClick = onHeldClick;
     S.renderer.onSproutClick = onSproutClick;
     S.cam.onFrame = layoutOverlays;

@@ -125,8 +125,8 @@ def toast_text(page):
 
 
 def start_sampling(page, expr, step=25):
-    page.evaluate("""([expr, step]) => { const f = new Function('return (' + expr + ')'); window.__sam = {data: [], stop: false};
-      (async () => { while (!window.__sam.stop) { try { window.__sam.data.push(f()); } catch (e) { window.__sam.data.push('ERR:' + e); }
+    page.evaluate("""([expr, step]) => { const f = new Function('return (' + expr + ')'); if (window.__sam) window.__sam.stop = true; const sam = {data: [], stop: false}; window.__sam = sam;
+      (async () => { while (!sam.stop) { try { sam.data.push(f()); } catch (e) { sam.data.push('ERR:' + e); }
         await new Promise(r => setTimeout(r, step)); } })(); }""", [expr, step])
 
 
