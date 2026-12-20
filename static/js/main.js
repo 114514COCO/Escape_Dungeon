@@ -894,14 +894,16 @@
         return;
       } catch (e) { sessionStorage.removeItem("escape_game_id"); }
     }
-    if (introSeen()) goMenu(); else playIntro();
+    if (introSkippedForTests()) goMenu(); else playIntro();          // V1.12.1：每次開啟都先播開場動畫（遊戲進行中重新整理仍直接回到遊戲）
   }
 
   // ------------------------------------------------------------ 開場動畫
-  const introSeen = () => { try { return localStorage.getItem("escape_intro_seen") === "1"; } catch (e) { return false; } };
+  /** 只給自動化測試用的開關（escape_skip_intro=1 時直接進主畫面）；一般玩家每次開啟都會播放開場。
+   *  舊版留下的 escape_intro_seen 不再有作用。 */
+  const introSkippedForTests = () => { try { return localStorage.getItem("escape_skip_intro") === "1"; } catch (e) { return false; } };
   function playIntro() {
     openWorld();
-    World.playIntro().then(() => { try { localStorage.setItem("escape_intro_seen", "1"); } catch (e) { /* 隱私模式 */ } });
+    World.playIntro();
   }
 
   window.__escape = { S, act, chooseItem, camMode: () => (S.cam ? S.cam.mode : null), camInfo: () => (S.renderer ? S.renderer.camInfo : null), camSettled: () => (S.cam ? S.cam.settled() : true) };
