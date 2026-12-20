@@ -1019,6 +1019,829 @@ def ui_move_icon():
     return im
 
 
+# =====================================================================
+# V1.7：選角場景（晴天地面）、過場、結局用的圖
+# =====================================================================
+GOLD = ("#fff6a8", "#f8c81c", "#b07a08")
+
+
+def coin(frame):
+    """旋轉的金幣：0 正面、1 斜、2 側面、3 斜（另一邊）。"""
+    im = Img(16, 16)
+    rx = [6.5, 4.2, 1.6, 4.2][frame]
+    im.ellipse(8, 8, rx, 7.2, GOLD)
+    if frame in (0, 1, 3):
+        w = max(1, int(round(rx / 3)))
+        im.rect(8 - w // 2 - (1 if frame == 0 else 0), 4, 8 + (w + 1) // 2 + (1 if frame == 0 else 0) - 0, 12, ("#c88a0c", "#c88a0c", "#c88a0c"), edge=None, bevel=False)
+        im.put(int(8 - rx / 2), 5, "#ffffff")
+    im.outline()
+    return im
+
+
+def ground_top():
+    """金牌馬力歐風的地表：草皮＋泥土（簡潔、可左右銜接）。"""
+    im = Img(16, 16)
+    for y in range(16):
+        for x in range(16):
+            c = "#d8925a" if y >= 5 else "#5ad04a"
+            if y == 4 or (y == 5 and x % 4 == 1):
+                c = "#2c8a32"
+            if y in (0,):
+                c = "#9cf07a"
+            if y >= 6 and (x * 7 + y * 3) % 11 == 0:
+                c = "#b06a38"
+            if y == 15:
+                c = "#c27a44"
+            im.put(x, y, c)
+    for x in range(0, 16, 4):
+        im.put(x, 1, "#9cf07a"); im.put(x + 2, 2, "#3fb03a")
+    return im
+
+
+def ground_fill():
+    im = Img(16, 16)
+    for y in range(16):
+        for x in range(16):
+            c = "#d8925a"
+            if (x * 7 + y * 3) % 11 == 0 or (x * 5 + y * 13) % 17 == 0:
+                c = "#b06a38"
+            im.put(x, y, c)
+    return im
+
+
+def cloud():
+    im = Img(32, 18)
+    W = ("#ffffff", "#ffffff", "#c8e4ff")
+    im.ellipse(9, 11, 7, 6, W); im.ellipse(17, 8, 8, 7.5, W); im.ellipse(25, 11, 6.5, 6, W)
+    im.rect(5, 11, 28, 17, W, edge=None, bevel=False)
+    for x in range(5, 28):
+        im.put(x, 16, "#c8e4ff")
+    im.outline("#5a8ad8")
+    return im
+
+
+def hill():
+    im = Img(64, 32)
+    H = ("#8ce87a", "#4cc048", "#2a8a34")
+    im.ellipse(32, 32, 31, 30, H)
+    for (x, y) in [(22, 14), (40, 18), (30, 24), (16, 26), (46, 27)]:
+        im.ellipse(x, y, 1.6, 2.6, ("#1e6a28", "#1e6a28", "#1e6a28"), edge=None)
+    return im
+
+
+def bush():
+    im = Img(32, 14)
+    B = ("#8ce87a", "#38c040", "#1e7a2a")
+    im.ellipse(8, 9, 7, 6, B); im.ellipse(16, 7, 7.5, 7, B); im.ellipse(24, 9, 7, 6, B)
+    im.rect(2, 9, 30, 14, B, edge=None, bevel=False)
+    im.outline()
+    return im
+
+
+def star():
+    """無敵星星（顏色在前端以濾鏡循環變換）。"""
+    im = Img(16, 16)
+    pts = []
+    for i in range(10):
+        a = -math.pi / 2 + i * math.pi / 5
+        r = 7.6 if i % 2 == 0 else 3.4
+        pts.append((8 + r * math.cos(a), 8.6 + r * math.sin(a)))
+    im.poly(pts, ("#fffbd0", "#ffd21c", "#d08a06"))
+    im.rect(6, 7, 7, 10, DARK, edge=None, bevel=False); im.rect(9, 7, 10, 10, DARK, edge=None, bevel=False)
+    im.outline()
+    return im
+
+
+def coin_pile():
+    """閃閃發光的金幣山。"""
+    im = Img(64, 32)
+    im.poly([(1, 31), (10, 18), (22, 8), (32, 3), (42, 8), (54, 18), (63, 31)], GOLD)
+    for (x, y) in [(18, 22), (30, 14), (40, 22), (26, 26), (48, 27), (12, 28), (34, 8), (22, 16), (44, 14)]:
+        im.ellipse(x, y, 3.2, 2.4, ("#fffbd0", "#ffd84a", "#c88a0c"))
+    for (x, y) in [(31, 6), (20, 20), (44, 18)]:
+        im.put(x, y, "#ffffff"); im.put(x + 1, y, "#ffffff")
+    im.outline()
+    return im
+
+
+def used_block():
+    """隱形磚塊被頂到後現形的樣子（已用過的方塊）。"""
+    im = Img(32, 32)
+    im.rect(0, 0, 32, 32, ("#d89a5a", "#a8642a", "#5a3010"), edge=DARK)
+    im.rect(3, 3, 29, 29, ("#c27e40", "#a8642a", "#7a4418"), edge=None, bevel=True)
+    for (x, y) in [(5, 5), (26, 5), (5, 26), (26, 26)]:
+        im.ellipse(x + .5, y + .5, 1.5, 1.5, ("#f0c088", "#7a4418", "#3a1c08"), edge=None)
+    return im
+
+
+# =====================================================================
+# V1.8：精緻化的地面／天空／樹林／城堡／旗幟／星星（較高解析度，前端以 2 倍顯示）
+# =====================================================================
+BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def _dither(pal, v, x, y):
+    """v∈[0,1] → 調色盤中的顏色（4x4 有序抖動，讓漸層像 16-bit 遊戲）。"""
+    n = len(pal) - 1
+    f = max(0.0, min(1.0, v)) * n
+    i = int(f)
+    if i >= n:
+        return pal[n]
+    return pal[i + 1] if (f - i) > (BAYER4[y % 4][x % 4] + .5) / 16 else pal[i]
+
+
+def _sphere_mask(im, circles):
+    mask = {}
+    for (cx, cy, r) in circles:
+        for y in range(max(0, int(cy - r - 1)), min(im.h, int(cy + r + 2))):
+            for x in range(max(0, int(cx - r - 1)), min(im.w, int(cx + r + 2))):
+                d = ((x + .5 - cx) ** 2 + (y + .5 - cy) ** 2) ** .5
+                if d <= r:
+                    nx, ny = (x + .5 - cx) / r, (y + .5 - cy) / r
+                    nz = max(0.0, 1 - nx * nx - ny * ny) ** .5
+                    light = -.45 * nx - .62 * ny + .64 * nz
+                    if (x, y) not in mask or light > mask[(x, y)]:
+                        mask[(x, y)] = light
+    return mask
+
+
+def _paint_shaded(im, mask, pal, lo=-.55, hi=1.0, outline=None):
+    for (x, y), l in mask.items():
+        im.put(x, y, _dither(pal, (l - lo) / (hi - lo), x, y))
+    if outline:
+        for (x, y) in mask:
+            if any((x + dx, y + dy) not in mask for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                im.put(x, y, outline)
+
+
+def _rnd(seed):
+    st = [seed]
+
+    def r():
+        st[0] = (st[0] * 1103515245 + 12345) & 0x7fffffff
+        return st[0] / 0x7fffffff
+    return r
+
+
+DIRT = ["#7a4422", "#9a5a30", "#b8723e", "#cf8a4e", "#e4a462"]
+
+
+def _dirt(im, y0, y1, seed, dark=0.0, wrap=True):
+    r = _rnd(seed)
+    for y in range(y0, y1):
+        for x in range(im.w):
+            v = .62 - dark + .06 * math.sin((x * .7 + y * 1.3)) * .5
+            im.put(x, y, _dither(DIRT, v, x, y))
+    for _ in range(9):                                   # 小石子（可左右銜接）
+        cx, cy = r() * im.w, y0 + 2 + r() * (y1 - y0 - 4)
+        rx, ry = 1.2 + r() * 1.6, 1 + r() * 1.1
+        for y in range(int(cy - 3), int(cy + 4)):
+            for x in range(int(cx - 4), int(cx + 5)):
+                xx = x % im.w if wrap else x
+                if not (y0 <= y < y1) or not (0 <= xx < im.w):
+                    continue
+                d = ((x + .5 - cx) / rx) ** 2 + ((y + .5 - cy) / ry) ** 2
+                if d <= 1:
+                    c = "#f0c48a" if (y + .5 < cy - ry * .2 and x + .5 < cx) else ("#8a5028" if y + .5 > cy + ry * .3 else "#d89a5e")
+                    im.put(xx, y, c)
+                elif d <= 1.6 and y + .5 > cy:
+                    im.put(xx, y, "#7a4422")
+
+
+GRASS = ["#1d5a24", "#2a7a2e", "#3e9e38", "#5cc046", "#8ee05a", "#c4f48a"]
+
+
+def ground_top2():
+    """草地地表（32x32，顯示為 64px）：起伏的草尖、葉片紋理、垂下的草緣、層次分明的泥土與小石子。"""
+    im = Img(32, 32)
+    _dirt(im, 9, 32, 11)
+    r = _rnd(5)
+    top = [2 + int(1.2 * math.sin(x * .8) + 1.2 * math.sin(x * .33 + 1)) for x in range(32)]
+    for x in range(32):
+        for y in range(top[x], 10):
+            v = .78 - (y - top[x]) * .07
+            if (x + y * 2) % 7 == 0:
+                v += .18
+            im.put(x, y, _dither(GRASS, v, x, y))
+        im.put(x, top[x], GRASS[5] if x % 3 else GRASS[4])
+    for x in range(0, 32, 4):                            # 草尖
+        h = 1 + (x * 7) % 3
+        for k in range(h):
+            im.put(x + (k % 2), top[x] - 1 - k, GRASS[4] if k else GRASS[3])
+    # 垂下的草緣（鋸齒）與陰影
+    for x in range(32):
+        d = 10 + (2 if x % 6 in (1, 2) else (1 if x % 6 in (0, 3) else 0))
+        for y in range(9, d):
+            im.put(x, y, GRASS[2] if y < d - 1 else GRASS[1])
+        im.put(x, d, "#5a2e14")
+        if x % 6 in (1, 2):
+            im.put(x, d + 1, "#7a4422")
+    return im
+
+
+def ground_fill2():
+    im = Img(32, 32)
+    _dirt(im, 0, 32, 23)
+    return im
+
+
+def pit_fill():
+    """空隙（洞）內壁：比地面更深的泥土，越往下越暗。"""
+    im = Img(32, 32)
+    PIT = ["#140a06", "#24120a", "#3a1e10", "#4e2a16", "#62361c"]
+    r = _rnd(31)
+    for y in range(32):
+        for x in range(32):
+            v = .55 + .12 * math.sin(x * .9 + y * .4)
+            im.put(x, y, _dither(PIT, v, x, y))
+    for _ in range(6):
+        cx, cy = r() * 32, r() * 32
+        for k in range(5):
+            im.put(int(cx + k) % 32, int(cy + k * .5) % 32, "#24120a")
+    return im
+
+
+def cloud2():
+    """蓬鬆的雲（64x32）：多球體疊合＋有序抖動陰影＋柔和藍色外框。"""
+    im = Img(64, 32)
+    pal = ["#9cb4e4", "#bccff2", "#d8e4fa", "#eef4ff", "#ffffff"]
+    circles = [(14, 21, 9), (26, 15, 11.5), (40, 13, 12.5), (52, 20, 9.5), (33, 23, 9), (20, 24, 7), (46, 24, 7)]
+    m = _sphere_mask(im, circles)
+    m = {k: v for k, v in m.items() if k[1] < 31}
+    _paint_shaded(im, m, pal, lo=-.4, hi=.85, outline="#7a96d0")
+    for x in range(8, 58):                               # 底部平整的陰影線
+        if (x, 30) in m:
+            im.put(x, 30, "#7a96d0")
+    return im
+
+
+def hill2():
+    """遠方山丘（128x64）。"""
+    im = Img(128, 64)
+    pal = ["#2a7a3e", "#3a9448", "#4eae52", "#68c45e", "#8ad870", "#b0ea8c"]
+    m = {}
+    for y in range(64):
+        for x in range(128):
+            nx, ny = (x + .5 - 64) / 62, (y + .5 - 66) / 62
+            if nx * nx + ny * ny <= 1:
+                nz = max(0, 1 - nx * nx - ny * ny) ** .5
+                m[(x, y)] = -.5 * nx - .45 * ny + .55 * nz
+    _paint_shaded(im, m, pal, lo=-.3, hi=.9, outline="#1d5a2e")
+    r = _rnd(9)
+    for _ in range(14):                                  # 小灌木點綴
+        x, y = int(20 + r() * 88), int(18 + r() * 40)
+        if (x, y) in m and (x + 3, y + 2) in m:
+            for (dx, dy, c) in [(0, 0, "#2a7a3e"), (1, 0, "#2a7a3e"), (2, 0, "#2a7a3e"), (1, -1, "#3a9448"), (0, 1, "#1d5a2e"), (1, 1, "#1d5a2e"), (2, 1, "#1d5a2e")]:
+                im.put(x + dx, y + dy, c)
+    return im
+
+
+def bush2():
+    """草叢（64x28）：葉團、亮面葉片、深色葉縫。"""
+    im = Img(64, 28)
+    pal = ["#1a5a22", "#267a2c", "#38a03a", "#56c04a", "#86dc66", "#b6f08e"]
+    circles = [(10, 18, 8), (22, 13, 10), (36, 11, 11), (50, 15, 9.5), (58, 20, 6), (30, 20, 8)]
+    m = _sphere_mask(im, circles)
+    m = {k: v for k, v in m.items() if k[1] <= 26}
+    _paint_shaded(im, m, pal, lo=-.5, hi=.95, outline="#123e18")
+    r = _rnd(17)
+    for _ in range(22):                                  # 葉片紋理
+        x, y = int(r() * 64), int(r() * 26)
+        if (x, y) in m and (x + 2, y) in m and m[(x, y)] > .1:
+            im.put(x, y, "#b6f08e"); im.put(x + 1, y, "#86dc66"); im.put(x + 1, y + 1, "#267a2c")
+    for x in range(64):
+        if (x, 26) in m:
+            im.put(x, 26, "#123e18")
+    return im
+
+
+def tree_far():
+    """最遠的樹林剪影（48x96，淡藍綠）。"""
+    im = Img(48, 96)
+    pal = ["#5c9a92", "#6aaa9e", "#7cbaa8", "#92caba"]
+    m = {}
+    for y in range(96):
+        for x in range(48):
+            cy = y / 96
+            w = 4 + cy * 20 + 3 * math.sin(y * .55)
+            if abs(x + .5 - 24) <= w and y >= 4:
+                m[(x, y)] = -.6 * (x + .5 - 24) / max(1, w) + .1
+    _paint_shaded(im, m, pal, lo=-.6, hi=.7)
+    return im
+
+
+def tree_mid():
+    """中景的樹（64x112）：圓潤樹冠、樹幹、葉團陰影。"""
+    im = Img(64, 112)
+    for y in range(70, 112):                             # 樹幹
+        for x in range(26, 38):
+            v = .25 + (37 - x) / 14
+            im.put(x, y, _dither(["#3a2010", "#5a3418", "#7a4a22", "#9a6232"], v * .8, x, y))
+    for (x0, y0) in [(24, 80), (38, 86)]:
+        for k in range(8):
+            im.put(x0 - k if x0 < 32 else x0 + k, y0 - k // 2, "#5a3418")
+    pal = ["#14482a", "#1d5e32", "#2a783c", "#3a9448", "#54ae56", "#7cc86a"]
+    circles = [(32, 26, 19), (16, 44, 15), (48, 44, 15), (24, 62, 14), (42, 62, 14), (32, 48, 17)]
+    m = _sphere_mask(im, circles)
+    _paint_shaded(im, m, pal, lo=-.55, hi=.95, outline="#0e3a1e")
+    r = _rnd(41)
+    for _ in range(40):
+        x, y = int(r() * 64), int(r() * 80)
+        if (x, y) in m and m[(x, y)] > .15 and (x + 1, y + 1) in m:
+            im.put(x, y, "#9ee08a"); im.put(x + 1, y + 1, "#2a783c")
+    return im
+
+
+def forest_band(seed, pal, outline, h=72):
+    """可左右銜接的樹林帶（128 x h）：一排圓潤樹冠，越往下越暗。"""
+    im = Img(128, h)
+    r = _rnd(seed)
+    circles = []
+    x = 0
+    while x < 128 + 16:
+        rr = 10 + r() * 9
+        circles.append((x, 8 + rr + r() * 10, rr))
+        x += rr * 1.25
+    full = []
+    for (cx, cy, rr) in circles:                         # 左右各複製一份，確保銜接
+        full += [(cx, cy, rr), (cx - 128, cy, rr), (cx + 128, cy, rr)]
+    m = _sphere_mask(im, full)
+    for y in range(h):
+        for xx in range(128):
+            if y > h * .55:
+                m.setdefault((xx, y), -.2 - (y - h * .55) / h)
+    _paint_shaded(im, m, pal, lo=-.7, hi=.9)
+    if outline:
+        for (xx, y) in list(m):
+            if (xx, y - 1) not in m and y > 0:
+                im.put(xx, y, outline)
+    return im
+
+
+def castle_big():
+    """雲上的白色大城堡（96x96，顯示為 4 倍）。中央主塔頂端（x=48, y=8）放旗桿。"""
+    im = Img(96, 96)
+    STONE = ["#8a90a8", "#a8aec4", "#c8cede", "#e4e8f2", "#ffffff"]
+    ROOF = ["#1e3a8a", "#2a52b8", "#3a70e0", "#6a9cff", "#a8c8ff"]
+
+    def wall(x0, y0, x1, y1, seed):
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                v = .72 - (x - x0) / max(1, (x1 - x0)) * .38
+                row = (y - y0) // 4
+                mortar = (y - y0) % 4 == 3 or ((x - x0 + (4 if row % 2 else 0)) % 8 == 7)
+                c = _dither(STONE, v, x, y)
+                if mortar:
+                    c = STONE[1] if v > .5 else STONE[0]
+                im.put(x, y, c)
+        for y in range(y0, y1):
+            im.put(x0, y, "#5a6078"); im.put(x1 - 1, y, "#5a6078")
+
+    def crenel(x0, x1, y):
+        for x in range(x0, x1, 6):
+            wall(x, y - 4, min(x + 4, x1), y, 0)
+
+    def cone(cx, base_y, half, h):
+        for y in range(base_y - h, base_y):
+            t = (y - (base_y - h)) / h
+            w = half * t
+            for x in range(int(cx - w), int(cx + w) + 1):
+                v = .85 - (x - (cx - w)) / max(1, 2 * w) * .6
+                im.put(x, y, _dither(ROOF, v, x, y))
+            if w >= 1:
+                im.put(int(cx - w), y, "#14286a"); im.put(int(cx + w), y, "#14286a")
+        for x in range(int(cx - half), int(cx + half) + 1):
+            im.put(x, base_y, "#14286a")
+
+    def window(x, y, w=4, h=7):
+        for yy in range(y, y + h):
+            for xx in range(x, x + w):
+                arch = yy - y < 2 and (xx == x or xx == x + w - 1)
+                if not arch:
+                    im.put(xx, yy, "#2a3a6a" if yy < y + 3 else "#1a2448")
+        im.put(x + 1, y + 2, "#8ac8ff")
+
+    wall(8, 34, 26, 92, 1); crenel(8, 26, 34); cone(17, 30, 11, 22)        # 左塔
+    wall(70, 34, 88, 92, 2); crenel(70, 88, 34); cone(79, 30, 11, 22)      # 右塔
+    wall(22, 52, 74, 92, 3); crenel(22, 74, 52)                             # 城牆
+    wall(36, 24, 60, 56, 4); crenel(36, 60, 24); cone(48, 20, 13, 14)      # 中央主塔
+    for (x, y) in [(15, 44), (77, 44), (15, 62), (77, 62), (42, 32), (50, 32), (30, 62), (62, 62)]:
+        window(x, y)
+    for y in range(66, 92):                                                 # 城門
+        for x in range(40, 56):
+            if y < 70 and abs(x + .5 - 48) > (8 - (70 - y) * 1.6):
+                continue
+            im.put(x, y, "#5a3418" if (x - 40) % 4 else "#3a2010")
+    for x in range(40, 56):
+        im.put(x, 66, "#5a6078")
+    for x in range(4, 92):                                                  # 地基
+        for y in range(92, 96):
+            im.put(x, y, _dither(STONE, .35, x, y))
+    im.outline("#3a4058")
+    return im
+
+
+def flag_frame(col, f):
+    """隨風飄動的旗幟（32x22），4 幀。"""
+    im = Img(32, 22)
+    base = rgb(col)
+    pal = [hexc(tuple(c * .45 for c in base)), hexc(tuple(c * .7 for c in base)), col,
+           hexc(tuple(min(255, c * 1.12 + 30) for c in base)), hexc(tuple(min(255, c * .6 + 120) for c in base))]
+    ph = f * math.pi / 2
+    for x in range(30):
+        off = 2.2 * math.sin(x * .32 - ph) * (x / 29)
+        shade = math.cos(x * .32 - ph)
+        y0, y1 = 2 + off, 19 + off - x * .12
+        for y in range(int(round(y0)), int(round(y1))):
+            v = .55 + .32 * shade - (y - y0) / 40
+            im.put(x, y, _dither(pal, v, x, y))
+    # 白色星形徽章
+    cx, cy = 13, 10.5 + 2.2 * math.sin(13 * .32 - ph) * (13 / 29)
+    pts = []
+    for i in range(10):
+        a = -math.pi / 2 + i * math.pi / 5
+        rr = 4.6 if i % 2 == 0 else 2.0
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    im.poly(pts, ("#ffffff", "#ffffff", "#e8e8f0"), edge=None)
+    im.outline(hexc(tuple(c * .3 for c in base)))
+    return im
+
+
+def flagpole():
+    im = Img(6, 100)
+    for y in range(6, 100):
+        for x in range(1, 5):
+            im.put(x, y, ["#8a8a9a", "#e8e8f0", "#c8c8d4", "#7a7a8a"][x - 1])
+    im.ellipse(3, 3.2, 2.9, 2.9, ("#fff6a8", "#f8c81c", "#a87806"))
+    im.outline("#3a3a48")
+    return im
+
+
+def star2():
+    """無敵星星（32x32）：圓潤的五角形、細外框、柔和的高光與可愛的眼睛。"""
+    im = Img(32, 32)
+    pal = ["#e08a10", "#f4a818", "#ffc828", "#ffe25a", "#fff4a8", "#ffffff"]
+    pts = []
+    for i in range(10):
+        a = -math.pi / 2 + i * math.pi / 5
+        rr = 15 if i % 2 == 0 else 7.6
+        pts.append((16 + rr * math.cos(a), 17 + rr * math.sin(a)))
+    mask = set()
+    for y in range(32):
+        for x in range(32):
+            px, py = x + .5, y + .5
+            inside = False
+            j = len(pts) - 1
+            for i in range(len(pts)):
+                xi, yi = pts[i]; xj, yj = pts[j]
+                if (yi > py) != (yj > py) and px < (xj - xi) * (py - yi) / (yj - yi + 1e-9) + xi:
+                    inside = not inside
+                j = i
+            if inside:
+                mask.add((x, y))
+    # 磨圓尖角：去掉只有 1～2 個鄰居的像素
+    for _ in range(2):
+        mask = {p for p in mask if sum((p[0] + dx, p[1] + dy) in mask for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))) >= 2}
+    m = {}
+    for (x, y) in mask:
+        m[(x, y)] = -.55 * (x + .5 - 16) / 15 - .7 * (y + .5 - 17) / 15
+    _paint_shaded(im, m, pal, lo=-.8, hi=.8, outline="#c86a10")
+    for (x, y) in [(12, 9), (13, 9), (12, 10)]:
+        im.put(x, y, "#ffffff")
+    for ex in (13, 19):                                  # 眼睛
+        for y in range(14, 19):
+            im.put(ex, y, "#3a2410"); im.put(ex + 1, y, "#3a2410")
+        im.put(ex, 14, "#ffffff")
+    return im
+
+
+def sprout_frame(f):
+    """草（32x32）4 幀：葉片尖端依序隨風擺動。"""
+    im = Img(32, 32)
+    im.ellipse(16, 29.2, 11, 3.6, ("#b98452", "#7d4c24", "#472810"))
+    sway = [0, 1.6, 2.6, 1.2][f]
+    L2 = ("#b4f89a", "#52d070", "#22803c")
+    blades = [((14, 29), (6, 8), (11, 10), (16, 29), LEAF, 1.0), ((16, 29), (14, 3), (19, 5), (18, 29), LEAF, 1.3),
+              ((17, 29), (24, 9), (27, 13), (20, 29), LEAF, 0.9), ((15, 29), (3, 17), (6, 20), (16, 29), L2, 0.6),
+              ((18, 29), (28, 19), (25, 24), (17, 29), L2, 0.6)]
+    for (a, b, c, d, col, k) in blades:
+        dx = sway * k
+        im.poly([a, (b[0] + dx, b[1] + abs(dx) * .3), (c[0] + dx, c[1] + abs(dx) * .3), d], col)
+    im.outline()
+    return im
+
+
+def lakitu2():
+    """球蓋姆（56x48）：黃皮膚、綠色龜殼與白色殼緣、黑框護目鏡，坐在笑臉的雲上，手持釣竿。
+    釣竿頂端在 (2, 2)。"""
+    im = Img(56, 48)
+    CLOUD = ["#9cb4e4", "#c8d8f6", "#eef4ff", "#ffffff"]
+    m = _sphere_mask(im, [(18, 38, 9), (30, 35, 11), (42, 38, 9), (30, 41, 9), (13, 41, 5), (48, 41, 5)])
+    m = {k: v for k, v in m.items() if k[1] <= 46}
+    # 釣竿（在身體後面）
+    for t in range(0, 101):
+        x = 2 + (24 - 2) * t / 100
+        y = 2 + (25 - 2) * t / 100
+        im.put(int(round(x)), int(round(y)), "#7a4a22")
+        im.put(int(round(x)) + 1, int(round(y)), "#c8884a")
+    im.ellipse(2.5, 2.5, 1.6, 1.6, ("#ffffff", "#d8d8e0", "#8a8a98"))
+    # 龜殼
+    SHELL = ["#14602a", "#1e8a38", "#38b04a", "#6ad46a"]
+    sm = _sphere_mask(im, [(36, 20, 9)])
+    _paint_shaded(im, sm, SHELL, outline="#0c3a18")
+    for y in range(11, 30):
+        for x in range(26, 46):
+            d = ((x + .5 - 36) / 9.6) ** 2 + ((y + .5 - 20) / 9.6) ** 2
+            if .78 < d <= 1.0:
+                im.put(x, y, "#f4f4ec" if y < 22 else "#c8c8bc")
+    # 頭與手
+    SK = ["#c89a20", "#e8c040", "#f8dc6a", "#fff0a8"]
+    hm = _sphere_mask(im, [(27, 17, 8)])
+    _paint_shaded(im, hm, SK, outline="#7a5a10")
+    hand = _sphere_mask(im, [(24, 26, 3)])
+    _paint_shaded(im, hand, SK, outline="#7a5a10")
+    for y in range(18, 23):                              # 嘴（喙）
+        for x in range(30, 36):
+            if ((x + .5 - 31) / 4.5) ** 2 + ((y + .5 - 20.5) / 2.2) ** 2 <= 1:
+                im.put(x, y, "#f8dc6a" if y < 20 else "#c89a20")
+    # 護目鏡：黑框白鏡＋眼睛
+    for (gx, gy) in [(24, 13), (31, 13)]:
+        for y in range(gy - 3, gy + 4):
+            for x in range(gx - 3, gx + 4):
+                d = ((x + .5 - gx) / 3.4) ** 2 + ((y + .5 - gy) / 3.4) ** 2
+                if d <= 1:
+                    im.put(x, y, "#1c1c24" if d > .55 else "#ffffff")
+        im.put(gx, gy, "#1c1c24"); im.put(gx, gy + 1, "#1c1c24")
+    for x in range(19, 22):
+        im.put(x, 13, "#1c1c24")
+    # 雲（最前面）與笑臉
+    _paint_shaded(im, m, CLOUD, lo=-.4, hi=.85, outline="#6a86c4")
+    for (ex) in (24, 34):
+        for y in range(37, 41):
+            im.put(ex, y, "#1c1c24"); im.put(ex + 1, y, "#1c1c24")
+    for x in range(26, 34):
+        y = 42 + (1 if 27 < x < 32 else 0)
+        im.put(x, y, "#1c1c24")
+    im.put(22, 42, "#ff9ab8"); im.put(23, 42, "#ff9ab8"); im.put(36, 42, "#ff9ab8"); im.put(37, 42, "#ff9ab8")
+    return im
+
+
+# ---- V1.8：選角手勢（和平手勢／嚇一跳／敬禮） ----
+def adventurer_pose(cap, overall, shirt, emblem_col, pose):
+    im = Img(32, 32)
+    spread = 1.2 if pose == "startled" else 0
+    im.ellipse(12.4 - spread, 30, 3.7, 2.1, BROWN)
+    im.ellipse(19.6 + spread, 30, 3.7, 2.1, BROWN)
+    im.rect(11 - spread, 24, 15.6 - spread, 29.5, overall)
+    im.rect(16.4 + spread, 24, 21 + spread, 29.5, overall)
+    if pose == "startled":                                   # 雙手舉高
+        _raised(im, -1, shirt); _raised(im, 1, shirt)
+    else:
+        im.ellipse(8.2, 18.6, 2.3, 4.4, shirt)
+        im.ellipse(7.7, 23, 2.0, 2.0, WHITE)
+    im.ellipse(16, 18.8, 6.2, 5, shirt)
+    im.rect(11.5, 18, 20.5, 25, overall)
+    im.rect(11.5, 14.5, 14.3, 19, overall, edge=None)
+    im.rect(17.7, 14.5, 20.5, 19, overall, edge=None)
+    im.ellipse(12.9, 18.8, 1.0, 1.0, YELLOW, edge=None)
+    im.ellipse(19.1, 18.8, 1.0, 1.0, YELLOW, edge=None)
+    im.ellipse(9.6, 11.6, 1.3, 1.8, SKIN)
+    im.ellipse(22.4, 11.6, 1.3, 1.8, SKIN)
+    im.ellipse(16, 9.7, 6.4, 5.8, SKIN)
+    im.ellipse(10.8, 9.2, 1.7, 2.6, BROWN)
+    im.ellipse(21.2, 9.2, 1.7, 2.6, BROWN)
+    lift = 1.5 if pose == "startled" else 0                  # 嚇到帽子彈起來
+    im.ellipse(16, 6.2 - lift, 7.0, 4.6, cap)
+    im.ellipse(16, 9.1 - lift, 7.8, 1.9, (cap[1], cap[2], mix(cap[2], DARK, .35)))
+    im.ellipse(16, 5.3 - lift, 2.4, 2.0, WHITE)
+    im.ellipse(16, 5.4 - lift, 1.2, 1.0, emblem_col, edge=None)
+    if pose == "startled":                                   # 瞪大眼睛、張嘴
+        im.ellipse(13.8, 11.4, 1.5, 2.1, WHITE, edge=DARK)
+        im.ellipse(18.2, 11.4, 1.5, 2.1, WHITE, edge=DARK)
+        im.dots([(14, 11), (18, 11)], "#243a8a")
+    else:
+        im.ellipse(14, 11.3, 1.1, 1.6, WHITE, edge=DARK)
+        im.ellipse(18, 11.3, 1.1, 1.6, WHITE, edge=DARK)
+        if pose == "peace":                                  # 眨眼
+            for x in (17, 18, 19):
+                im.put(x, 11, DARK); im.put(x, 12, SKIN[1])
+            im.dots([(14, 11), (14, 12)], "#243a8a")
+        else:
+            im.dots([(14, 11), (14, 12), (18, 11), (18, 12)], "#243a8a")
+    im.ellipse(16, 12.9, 1.9, 1.4, ("#ffd2ac", "#f0a074", "#d68a5e"), edge=None)
+    im.ellipse(13.7, 14.1, 2.4, 1.1, BROWN)
+    im.ellipse(18.3, 14.1, 2.4, 1.1, BROWN)
+    if pose == "startled":
+        im.ellipse(16, 16, 1.2, 1.1, ("#6a1a10", "#4a0c08", "#2a0604"), edge=None)
+    if pose == "peace":                                      # 右手舉到頭旁比 YA
+        im.poly([(22.5, 17), (25.5, 16), (27, 9.5), (24.5, 9)], shirt)
+        im.ellipse(25.8, 8.2, 2.1, 2.0, WHITE)
+        for (fx, lean) in ((24.6, -0.5), (27.0, 0.5)):
+            for k in range(4):
+                im.put(int(round(fx + lean * k * .5)), 5 - k, WHITE[1])
+        im.dots([(26, 3), (26, 4), (25, 6)], "#b4b4cc")
+    elif pose != "startled":
+        im.ellipse(23.8, 18.6, 2.3, 4.4, shirt)
+        im.ellipse(24.3, 23, 2.0, 2.0, WHITE)
+    im.outline()
+    return im
+
+
+def princess_salute():
+    im = Img(32, 32)
+    im.ellipse(16, 17, 10.8, 12.5, GOLDHAIR)
+    im.poly([(10, 21), (22, 21), (29.5, 31), (2.5, 31)], PINK)
+    im.rect(3, 29, 29, 32, ("#ffd4ea", "#f98ac0", "#c03a80"), edge=None)
+    im.ellipse(16, 25.5, 7.6, 4.8, PINK)
+    im.rect(11, 19, 21, 24, PINK, edge=None)
+    im.ellipse(7.6, 22, 3, 2.7, ("#ffc4e2", "#f98ac0", "#c8488a"))
+    im.ellipse(5.8, 25.4, 2.2, 2.4, WHITE)
+    im.ellipse(16, 21.8, 1.7, 1.7, BLUE)
+    im.ellipse(16, 13.6, 7.4, 6.8, SKIN)
+    im.ellipse(16, 8.6, 8.4, 4.2, GOLDHAIR)
+    im.ellipse(8.6, 15, 2.3, 5.2, GOLDHAIR)
+    im.ellipse(23.4, 15, 2.3, 5.2, GOLDHAIR)
+    im.poly([(10.5, 8), (11.5, 3), (14, 6), (16, 1.5), (18, 6), (20.5, 3), (21.5, 8)], YELLOW)
+    im.ellipse(16, 5.6, 1.1, 1.1, RED, edge=None)
+    im.ellipse(12, 6.6, .9, .9, BLUE, edge=None)
+    im.ellipse(20, 6.6, .9, .9, BLUE, edge=None)
+    im.ellipse(13, 14.2, 1.5, 2.1, WHITE, edge=DARK)
+    im.ellipse(19, 14.2, 1.5, 2.1, WHITE, edge=DARK)
+    im.dots([(13, 14), (13, 15), (19, 14), (19, 15)], "#2a62d8")
+    im.dots([(12, 12), (18, 12)], DARK)
+    im.ellipse(16, 18.3, 1.8, .9, ("#ff8aa8", "#e8486a", "#a82040"), edge=None)
+    im.dots([(10, 17), (11, 17), (21, 17), (22, 17)], "#ff9ab8")
+    # 右手敬禮：泡泡袖在肩上，前臂斜上，手套貼在右眉上方
+    im.ellipse(24.6, 20.2, 3, 2.6, ("#ffc4e2", "#f98ac0", "#c8488a"))
+    im.poly([(23.5, 19), (26.5, 18.5), (24.5, 11), (21.8, 11.5)], ("#ffe3c4", "#f8b98c", "#d68a5e"))
+    im.ellipse(22.6, 10.4, 2.6, 1.7, WHITE)
+    im.outline()
+    return im
+
+
+# =====================================================================
+# V1.9：草皮、管道出入口（內外壁分開）、球蓋姆（三根頭髮）、雲層遠景、金幣山
+# =====================================================================
+def ground_top3():
+    """草皮（32x32）：上方只有草（不露出泥土），草葉尖端、亮面、深色草根與垂下的草緣。"""
+    im = Img(32, 32)
+    _dirt(im, 12, 32, 11)
+    G = ["#1a5220", "#246c2a", "#348a34", "#4aa63e", "#66c44c", "#8ede62", "#b8f084"]
+    top = [3 + int(round(1.1 * math.sin(x * .9) + .8 * math.sin(x * .37 + 1.3))) for x in range(32)]
+    for x in range(32):
+        for y in range(top[x], 12):
+            v = .86 - (y - top[x]) * .075 + (.1 if (x * 3 + y) % 5 == 0 else 0)
+            im.put(x, y, _dither(G, v, x, y))
+        im.put(x, top[x], G[6] if x % 2 else G[5])
+    for x in range(1, 32, 3):                             # 草葉尖端
+        h = 2 + (x * 5) % 3
+        for k in range(h):
+            xx = (x + (1 if k > 1 else 0)) % 32
+            im.put(xx, top[x] - 1 - k, G[5] if k < h - 1 else G[6])
+    for x in range(32):                                   # 垂下的草緣與陰影
+        d = 12 + [0, 1, 2, 2, 1, 0, 1, 3, 2, 0][x % 10]
+        for y in range(11, d):
+            im.put(x, y, G[2] if y < d - 1 else G[1])
+        im.put(x, d, "#4a2410")
+        im.put(x, d + 1, "#6a3418")
+    return im
+
+
+PIPE_PAL = ["#0a4a1e", "#12662a", "#1f8a3a", "#36ae4e", "#62d070", "#a8f4b0"]
+
+
+def _pipe_face(im, y0, y1, x0=0, x1=32):
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            t = (x - x0) / (x1 - x0)
+            v = .95 - abs(t - .18) * 1.25 if t < .55 else .4 - (t - .55) * .7
+            im.put(x, y, _dither(PIPE_PAL, v, x, y))
+    for y in range(y0, y1):
+        im.put(x0, y, DARK); im.put(x1 - 1, y, DARK)
+    for x in range(x0, x1):
+        im.put(x, y0, DARK); im.put(x, y1 - 1, DARK)
+
+
+def pipe_mouth(facing, part):
+    """管道口（32x16）。facing: up＝入口（開口朝上）、down＝出口（開口朝下）。
+    part: back＝內壁與開口（畫在角色後面）、front＝外壁（畫在角色前面）。"""
+    im = Img(32, 16)
+    up = facing == "up"
+    if part == "front":
+        if up:
+            _pipe_face(im, 4, 16)
+            for x in range(1, 31):                        # 前緣的亮線
+                im.put(x, 5, PIPE_PAL[5] if 3 < x < 12 else PIPE_PAL[3])
+        else:
+            _pipe_face(im, 0, 12)
+            for x in range(1, 31):
+                im.put(x, 10, PIPE_PAL[1])
+    else:
+        rows = range(0, 5) if up else range(11, 16)
+        cy = 2.5 if up else 13.5
+        for y in rows:
+            for x in range(0, 32):
+                d = ((x + .5 - 16) / 16) ** 2 + ((y + .5 - cy) / 2.6) ** 2
+                if d <= 1:
+                    inner = ((x + .5 - 16) / 13.5) ** 2 + ((y + .5 - cy) / 1.7) ** 2
+                    if inner <= 1:
+                        # 內壁：靠外側（入口的上半、出口的下半）看得到一點綠色管壁，越深越黑
+                        depth = (y + .5 - (cy - 1.7)) / 3.4 if up else ((cy + 1.7) - (y + .5)) / 3.4
+                        im.put(x, y, _dither(["#020a04", "#06180a", "#0c2a12", "#1a4a22", "#2a6a34"], .9 - depth * 1.1, x, y))
+                    else:
+                        im.put(x, y, PIPE_PAL[4] if x < 14 else PIPE_PAL[2])
+                    if d > .82:
+                        im.put(x, y, DARK)
+    return im
+
+
+def lakitu3():
+    """球蓋姆（56x48）：大頭、黃皮膚、頭上三根頭髮、黑框護目鏡、綠殼白邊，坐在笑臉的雲上，手持釣竿（竿頂在 (2,2)）。"""
+    im = Img(56, 48)
+    for t in range(0, 101):                               # 釣竿
+        x = 2 + (21 - 2) * t / 100
+        y = 2 + (27 - 2) * t / 100
+        im.put(int(round(x)), int(round(y)), "#6a3c18")
+        im.put(int(round(x)) + 1, int(round(y)), "#c8884a")
+    im.ellipse(2.5, 2.5, 1.7, 1.7, ("#ffffff", "#d8d8e0", "#8a8a98"))
+    SHELL = ["#0c5222", "#17783a", "#2aa04a", "#58c860"]
+    sm = _sphere_mask(im, [(37, 25, 9.5)])
+    _paint_shaded(im, sm, SHELL, outline="#0a3418")
+    for y in range(14, 36):
+        for x in range(26, 48):
+            d = ((x + .5 - 37) / 10.1) ** 2 + ((y + .5 - 25) / 10.1) ** 2
+            if .8 < d <= 1.0:
+                im.put(x, y, "#f6f6ee" if y < 27 else "#cacabe")
+    SK = ["#b8860c", "#e0b030", "#f6d45a", "#fff0a0"]
+    hm = _sphere_mask(im, [(28, 18, 10)])
+    _paint_shaded(im, hm, SK, outline="#6a4a08")
+    # 三根頭髮（從頭頂往上捲）
+    for (bx, lean) in ((25, -1), (28, 0), (31, 1)):
+        pts = [(bx, 8), (bx + lean * .5, 6), (bx + lean, 4.5), (bx + lean * 1.8, 3.4), (bx + lean * 2.6, 3.2)]
+        for (px, py) in pts:
+            im.put(int(round(px)), int(round(py)), "#3a2a10")
+        im.put(int(round(bx + lean * 2.6 + lean)), 4, "#3a2a10")
+    hand = _sphere_mask(im, [(22, 29, 3.2)])
+    _paint_shaded(im, hand, SK, outline="#6a4a08")
+    for y in range(20, 26):                               # 喙
+        for x in range(31, 39):
+            if ((x + .5 - 33.5) / 5) ** 2 + ((y + .5 - 22.8) / 2.4) ** 2 <= 1:
+                im.put(x, y, "#f6d45a" if y < 23 else "#b8860c")
+    im.put(37, 22, "#6a4a08")
+    for (gx, gy) in [(24, 15), (32, 15)]:                 # 護目鏡
+        for y in range(gy - 4, gy + 5):
+            for x in range(gx - 4, gx + 5):
+                d = ((x + .5 - gx) / 3.8) ** 2 + ((y + .5 - gy) / 3.8) ** 2
+                if d <= 1:
+                    im.put(x, y, "#18181e" if d > .5 else "#ffffff")
+        im.put(gx, gy, "#18181e"); im.put(gx, gy + 1, "#18181e"); im.put(gx - 1, gy - 1, "#dfe8ff")
+    for x in range(17, 21):
+        im.put(x, 15, "#18181e")
+    CLOUD = ["#9cb4e4", "#c8d8f6", "#eef4ff", "#ffffff"]
+    m = _sphere_mask(im, [(18, 39, 8.5), (30, 36, 10.5), (42, 39, 8.5), (30, 42, 8.5), (12, 42, 5), (48, 42, 5)])
+    m = {k: v for k, v in m.items() if k[1] <= 47}
+    _paint_shaded(im, m, CLOUD, lo=-.4, hi=.85, outline="#6a86c4")
+    for ex in (24, 34):
+        for y in range(38, 42):
+            im.put(ex, y, "#18181e"); im.put(ex + 1, y, "#18181e")
+    for x in range(26, 34):
+        im.put(x, 43 + (1 if 27 < x < 32 else 0), "#18181e")
+    for x in (21, 22, 37, 38):
+        im.put(x, 43, "#ff9ab8")
+    return im
+
+
+def coin_pile2():
+    """金幣山（96x48）：一枚一枚的金幣疊成，帶高光與反光。"""
+    im = Img(96, 48)
+    base = {}
+    for y in range(48):
+        for x in range(96):
+            h = 44 * max(0.0, 1 - abs(x + .5 - 48) / 47) ** 1.3
+            if 47 - y <= h:
+                base[(x, y)] = -.4 * (x + .5 - 48) / 48 - .5 * (y + .5 - 24) / 24
+    _paint_shaded(im, base, ["#8a5a06", "#b07a08", "#d89e14", "#f4c42a", "#ffe066"], lo=-.7, hi=.7, outline="#6a4404")
+    r = _rnd(77)
+    coins = []
+    for _ in range(70):
+        x, y = 6 + r() * 84, 6 + r() * 40
+        if (int(x), int(y)) in base and (int(x), int(y) + 2) in base:
+            coins.append((x, y))
+    coins.sort(key=lambda c: c[1])
+    for (x, y) in coins:
+        for yy in range(int(y - 2), int(y + 3)):
+            for xx in range(int(x - 4), int(x + 5)):
+                d = ((xx + .5 - x) / 3.8) ** 2 + ((yy + .5 - y) / 2.2) ** 2
+                if d <= 1 and 0 <= xx < 96 and 0 <= yy < 48:
+                    c = "#fff6b0" if (yy + .5 < y - .6 and xx + .5 < x) else ("#c88a0c" if yy + .5 > y + .7 else "#ffd84a")
+                    if d > .7:
+                        c = "#8a5a06"
+                    im.put(xx, yy, c)
+    for (x, y) in [(46, 6), (30, 22), (62, 20), (20, 36), (74, 34), (50, 28)]:
+        im.put(x, y, "#ffffff"); im.put(x + 1, y, "#ffffff"); im.put(x, y - 1, "#ffffff")
+    return im
+
+
 def build():
     data = {"characters": {}, "items": {}, "tiles": {}, "climb": {}, "hidden": {}, "fx": {}, "walk": {}, "bg": {}, "ui": {}}
     data["characters"]["red"] = adventurer2(RED, BLUE, RED, "#e32d20")
@@ -1061,6 +1884,49 @@ def build():
     data["bg"]["floor"] = floor_tile()
     data["ui"]["item"] = ui_item_icon()
     data["ui"]["move"] = ui_move_icon()
+    data["scene"] = {}
+    for f in range(4):
+        data["scene"][f"coin_{f}"] = coin(f)
+    data["scene"]["ground_top"] = ground_top()
+    data["scene"]["ground_fill"] = ground_fill()
+    data["scene"]["cloud"] = cloud()
+    data["scene"]["hill"] = hill()
+    data["scene"]["bush"] = bush()
+    data["scene"]["star"] = star()
+    data["scene"]["coin_pile"] = coin_pile()
+    data["scene"]["used_block"] = used_block()
+    # V1.8：精緻化
+    data["scene"]["ground_top"] = ground_top2()
+    data["scene"]["ground_fill"] = ground_fill2()
+    data["scene"]["pit_fill"] = pit_fill()
+    data["scene"]["cloud"] = cloud2()
+    data["scene"]["hill"] = hill2()
+    data["scene"]["bush"] = bush2()
+    data["scene"]["forest_far"] = forest_band(3, ["#4a8a86", "#5a9c94", "#6aaea2", "#80c0b0"], None)
+    data["scene"]["forest_mid"] = forest_band(8, ["#1e5a3a", "#28704a", "#348656", "#46a064", "#62b874"], "#164a30", h=80)
+    data["scene"]["tree_mid"] = tree_mid()
+    data["scene"]["castle_big"] = castle_big()
+    data["scene"]["flagpole"] = flagpole()
+    for cid, col in (("red", "#e8392d"), ("green", "#2fb84a"), ("pink", "#f46fae"), ("yellow", "#f5c518")):   # 與 game/constants.py 的角色顏色一致
+        for f in range(4):
+            data["scene"][f"flag_{cid}_{f}"] = flag_frame(col, f)
+    data["scene"]["star"] = star2()
+    for f in range(4):
+        data["fx"][f"sprout_{f}"] = sprout_frame(f)
+    data["fx"]["lakitu"] = lakitu2()
+    data["scene"]["ground_top"] = ground_top3()
+    for facing in ("up", "down"):
+        for part in ("back", "front"):
+            data["tiles"][f"pipe_{'in' if facing == 'up' else 'out'}_{part}"] = pipe_mouth(facing, part)
+    data["fx"]["lakitu"] = lakitu3()
+    data["scene"]["cloud_far"] = forest_band(13, ["#a8c4ec", "#b8d0f2", "#c8dcf6", "#d8e6fa"], None)
+    data["scene"]["cloud_mid"] = forest_band(21, ["#c4d6f4", "#d6e4fa", "#e8f0fe", "#f6faff", "#ffffff"], "#a8bce4", h=80)
+    data["scene"]["coin_pile"] = coin_pile2()
+    data["gesture"] = {
+        "red": adventurer_pose(RED, BLUE, RED, "#e32d20", "peace"),
+        "green": adventurer_pose(GREEN, ("#6a8cff", "#3a56c8", "#1e2a86"), GREEN, "#2fb84a", "startled"),
+        "pink": princess_salute(),
+    }
     t = data["tiles"]
     t["qblock"] = qblock()
     t["thwomp"] = thwomp()

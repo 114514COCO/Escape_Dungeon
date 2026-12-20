@@ -37,6 +37,7 @@
       requestAnimationFrame(f);
     });
   }
+  const LAKITU_TIP = { dx: -5.46, dy: -4.61 };   // 球蓋姆圖（56x48，寬 12cqw）中心 → 釣竿頂端的位移（cqw）
   const BUBBLE = { red: "媽媽咪呀！", green: "哇啊啊啊！", pink: "救命！", yellow: "嗷！" };   // 掉進管道時的台詞（yellow 為高音）
 
   function el(tag, cls, parent) {
@@ -107,6 +108,7 @@
         }[cell.kind];
         if (chipText) {
           const chip = el("div", "lbl-chip " + (cell.kind.startsWith("vine") ? "vine " : "") + (cell.kind.endsWith("out") ? "out" : "in"), labels);
+          if (cell.kind === "pipe_in") this.pipeChips = (this.pipeChips || []).concat([chip]);   // 稍後移到管道外壁前面，免得被壓低的入口擋住
           chip.style.left = cq(x); chip.style.top = cq(y + 7.5);
           el("span", "", chip).textContent = chipText;
         }
@@ -117,16 +119,17 @@
           const t = el("div", "lbl-start", labels);
           t.textContent = "起點"; t.style.left = cq(x); t.style.top = cq(y + 7.5);
         }
-        if (cell.kind === "goal") {
-          const c = this.sprites.img("tiles", "castle", "lbl-sprite");
-          c.style.width = cq(7.4); c.style.height = cq(7.4);
-          c.style.left = cq(x + 1.3); c.style.top = cq(y + 0.9);
-          labels.appendChild(c);
-          const t = el("div", "lbl-goal", labels);
-          t.textContent = "終點城堡"; t.style.left = cq(x); t.style.top = cq(y + 8.1);
+        if (cell.kind === "goal") {                         // 終點：一條往上長出地圖外的藤蔓，牌子在格子正下方
+          const v = el("div", "goal-vine", labels);
+          v.style.left = cq(x + 3); v.style.top = cq(y - 60); v.style.height = cq(60 + 7);
+          const sign = el("div", "goal-sign", labels);
+          sign.innerHTML = "<b>終點</b><small>GOAL ▲</small>";
+          sign.style.left = cq(x + 5); sign.style.top = cq(y + 10.6);
+          this.goalVine = v;
         }
       });
 
+      (this.pipeChips || []).forEach((c) => this.pipesFront.appendChild(c));
       this.tokens = el("div", "tokens", root);
       this.fx = el("div", "fx", root);
     }
@@ -185,15 +188,33 @@
         bud.style.left = cq(x); bud.style.top = cq(top - 0.4);
         links.appendChild(bud);
       });
+      // 管道：入口（開口朝上）壓低到角色腳底的高度；出口（開口朝下）在出口格的上方。
+      // 內壁／開口畫在角色後面（links 層），外壁畫在角色前面（pipesFront 層）；
+      // 管子中段平時在角色後面，只有在有人掉進去時才在前面複製一份蓋住角色。
+      this.pipesFront = el("div", "pipes-front", this.root);
+      this.pipeBodyFront = {};
       L.pipes.forEach((p) => {
-        const x = cx(p.from) - 3, y1 = ry(p.from) + 4.5, y2 = ry(p.to) + 4.5;
+        const x = cx(p.from), yIn = ry(p.from) + 8.0, yOut = ry(p.to) - 1.6;
+        const bodyTop = yIn + 3.5, bodyH = (yOut + 0.5) - bodyTop;
         const body = el("div", "pipe-body", links);
-        body.style.left = cq(x); body.style.top = cq(y1 + 3); body.style.height = cq(y2 - y1 - 2.5);
-        [y1, y2].forEach((y) => {
-          const cap = this.sprites.img("tiles", "pipe_cap", "pipe-cap");
-          cap.style.left = cq(x - 1); cap.style.top = cq(y);
-          links.appendChild(cap);
-        });
+        body.style.left = cq(x - 3); body.style.top = cq(bodyTop); body.style.height = cq(bodyH);
+        const put = (name, layer, y, cls) => {
+          const im = this.sprites.img("tiles", name, "pipe-cap " + cls);
+          im.style.left = cq(x - 4); im.style.top = cq(y);
+          im.dataset.pipe = p.from;
+          layer.appendChild(im);
+          return im;
+        };
+        put("pipe_in_back", links, yIn, "in back");
+        put("pipe_out_back", links, yOut, "out back");
+        put("pipe_in_front", this.pipesFront, yIn, "in front");
+        put("pipe_out_front", this.pipesFront, yOut, "out front");
+        const bf = el("div", "pipe-body front-copy", this.pipesFront);
+        bf.style.left = cq(x - 3); bf.style.top = cq(bodyTop - 0.5); bf.style.height = cq(bodyH + 1);
+        bf.dataset.pipe = p.from;
+        this.pipeBodyFront[p.from] = bf;
+        this.pipeGeo = this.pipeGeo || {};
+        this.pipeGeo[p.from] = { x, yIn, yOut, mouth: ry(p.to) + 2.4 };
       });
     }
 
@@ -295,12 +316,24 @@
       doors.forEach((owner, n) => { if (!this.doorEls[n]) this.makeDoor(n, owner, false); });
     }
 
+    /** 草的 4 幀飄動（所有草共用同一個節拍）。 */
+    startSproutAnim() {
+      if (this.sproutTimer) return;
+      const urls = [0, 1, 2, 3].map((f) => this.sprites.url("fx", "sprout_" + f));
+      let f = 0;
+      this.sproutTimer = setInterval(() => {
+        f = (f + 1) % 4;
+        this.root.querySelectorAll(".token.sprout > img").forEach((im) => { im.src = urls[f]; });
+      }, 180);
+    }
+
     makeSprout(cell, pop) {
+      this.startSproutAnim();
       const c = this.cellCoord[cell];
       const t = el("div", "token sprout" + (pop ? " pop" : ""), this.tokens);
       t.dataset.cell = cell;
       t.title = "地下好像埋著什麼（輪到停在這裡的玩家時，可花 1 能量拔起）";
-      t.appendChild(this.sprites.img("fx", "sprout"));
+      t.appendChild(this.sprites.img("fx", "sprout_0"));
       t.style.left = cq(c.col * 10 + 5); t.style.top = cq(c.row * 10 + 9.2);
       t.addEventListener("click", (e) => { e.stopPropagation(); if (this.onSproutClick) this.onSproutClick(+cell, t); });
       this.sproutEls[cell] = t;
@@ -606,7 +639,7 @@
           else if (s.type === "swap") await this.playSwap(s);
           else if (s.type === "lakitu_carry") await this.playCarry(s);
           else if (s.type === "barrier") await this.playBarrier(s);
-          else if (s.type === "pickup") { this.camFollow(this.actor); await sleep(180); }
+          else if (s.type === "pickup") await this.playPickup(s);
           else if (s.type === "reveal") await this.playReveal(s);
           else if (s.type === "pull") await this.playPull(s);
           else if (s.type === "discard") await this.playDiscard(s);
@@ -684,25 +717,63 @@
       await sleep(220);
     }
 
+    /** 掉進管道：沉進入口 → 在管子裡看不見，只聽到「咚」、看到火星與輕微震動 → 從出口的下方開口掉出來，摔在地上暈一下，馬上站起來。 */
     async playPipe(s, d, ch) {
       const pid = s.player;
+      const geo = (this.pipeGeo || {})[s.from];
+      const A = this.feet(this.cellCoord[s.from]), B = this.feet(this.cellCoord[s.to]);
+      const x = geo ? geo.x : A.x, mouth = geo ? geo.mouth : B.y - 6;
+      const front = (this.pipeBodyFront || {})[s.from];
       d.classList.add("moving");
+      d.style.transition = "none";
       const b = this.bubble(d, BUBBLE[ch] || "哇！", ch === "yellow");
       this.hop(d, 260, 2.6);
       await sleep(260);
-      d.classList.add("shrunk", "falling");                  // 掉進管道，旋轉墜落
-      d.style.transition = "top 1s cubic-bezier(.5,0,1,.55), left .1s";
+      if (front) front.classList.add("active");               // 管子中段蓋住角色
+      d.classList.add("falling");
+      const y0 = A.y;
+      await tween(420, (k) => { d.style.left = cq(x); d.style.top = cq(y0 + 7 * k); }, EASE.in);
+      d.classList.add("inpipe");                               // 在管子裡：看不見
+      const y1 = y0 + 7, len = Math.max(1, mouth - y1), ms = Math.max(1300, len * 45);   // 在管子裡乒乒乓乓一陣子
+      let next = 80;
+      const t0 = performance.now();
+      await tween(ms, (k) => {
+        const y = y1 + len * k;
+        d.style.top = cq(y);
+        if (performance.now() - t0 > next) { next += 170 + Math.random() * 150; this.pipeBump(x, y - 3); }
+      }, EASE.lin);
+      // 從出口（開口朝下）掉出來
+      d.classList.remove("inpipe");
+      d.style.top = cq(mouth);
+      await tween(300, (k) => { d.style.top = cq(mouth + (B.y - mouth) * k * k); }, EASE.lin);
+      d.classList.remove("falling");
+      if (front) front.classList.remove("active");
+      d.querySelector(".sprite").animate([{ transform: "scaleY(.55) scaleX(1.3)" }, { transform: "scaleY(1)" }], { duration: 280, easing: "ease-out" });
+      this.fxDust(B.x, B.y - 0.4, { n: 14, spread: 5 });
+      this.fxDust(B.x, B.y - 3, { n: 6, spread: 3, colors: ["#ffe066", "#ffffff"] });
+      this.shake("small");
+      d.classList.add("lying");                                 // 暈眩（頭上轉星星）
+      await sleep(560);
+      d.classList.remove("lying");                              // 立刻站起來
+      this.hop(d, 240, 1.4);
       this.pos[pid] = Object.assign({}, this.cellCoord[s.to]);
-      this.layoutPieces();
-      await sleep(1050);
-      d.classList.remove("falling", "shrunk");
       d.style.transition = "";
-      const a = this.feet(this.cellCoord[s.to]);
-      this.fxDust(a.x, a.y - 0.4, { n: 10, spread: 4.5 });
-      d.querySelector(".sprite").animate([{ transform: "scaleY(.6)" }, { transform: "scaleY(1)" }], { duration: 260, easing: "ease-out" });
+      this.layoutPieces();
       d.classList.remove("moving");
-      await sleep(420);
+      await sleep(260);
       b.remove();
+    }
+
+    /** 管子裡的碰撞：隨機冒出「咚」、火星子、輕微震動。 */
+    pipeBump(x, y) {
+      const t = el("div", "fx-don", this.fx);
+      t.textContent = "咚";
+      t.style.left = cq(x + (Math.random() - 0.5) * 7); t.style.top = cq(y + (Math.random() - 0.5) * 3);
+      t.style.fontSize = cq(1.6 + Math.random() * 1.2);
+      t.animate([{ transform: "translate(-50%, -50%) scale(.4) rotate(-10deg)", opacity: 1 }, { transform: "translate(-50%, -50%) scale(1.15) rotate(6deg)", opacity: 1, offset: 0.3 },
+        { transform: "translate(-50%, -80%) scale(1)", opacity: 0 }], { duration: 620, easing: "ease-out", fill: "forwards" }).onfinish = () => t.remove();
+      this.fxDust(x + (Math.random() - 0.5) * 3, y, { n: 6, spread: 2.6, colors: ["#ffe066", "#ff9a2a", "#ffffff", "#ff5a1a"] });
+      this.shake("small");
     }
 
     /** 走過頭：從終點方塊的最左側走出去，掉下去摔在地上，再跳回起點（之後繼續走剩下的格數）。 */
@@ -765,6 +836,64 @@
       (s.smash || []).forEach((w) => this.smashThing(s.cell, w));
       await sleep(620);
       this.camFollow(this.actor);
+    }
+
+    /** ？方塊：升到角色頭頂上方 → 角色跳起頂撞 → 方塊震動、向上噴出道具 → 方塊消失。 */
+    async playPickup(s) {
+      this.camFollow(s.player);
+      const c = this.cellCoord[s.cell];
+      const d = this.pieces[s.player];
+      let t = this.qEls[s.cell];
+      delete this.qEls[s.cell];
+      if (!t) {                                              // 保險：畫面上沒有方塊時臨時建立一個
+        t = el("div", "token qblock", this.tokens);
+        t.appendChild(this.sprites.img("tiles", "qblock"));
+        t.style.left = cq(c.col * 10 + 5); t.style.top = cq(c.row * 10 + 5);
+      }
+      t.classList.add("bumping");
+      t.style.animation = "none";
+      const cx = c.col * 10 + 5, y0 = c.row * 10 + 5;
+      // 角色頭頂（以畫面上的實際大小換算成 cqw）
+      let head = c.row * 10 + 1;
+      if (d) {
+        const br = this.root.getBoundingClientRect(), sr = d.querySelector(".sprite").getBoundingClientRect();
+        const k = br.width / 100;
+        if (k > 0) head = (sr.top - br.top) / k;
+      }
+      const yUp = head - 4.2;                                // 方塊停在頭頂上方（留出跳躍空間）
+      const B = "translate(-50%, -50%)";
+      t.style.top = cq(y0);
+      await new Promise((r) => {
+        t.animate([{ transform: `${B} translateY(0)` }, { transform: `${B} translateY(${(yUp - y0) * this.px()}px)` }],
+          { duration: 420, easing: "cubic-bezier(.2,.8,.3,1.2)", fill: "forwards" }).onfinish = r;
+      });
+      t.style.top = cq(yUp); t.getAnimations().forEach((a) => a.cancel());
+      await sleep(120);
+      // 角色起跳（跳到剛好頂到方塊）
+      const jump = Math.max(1.2, head - (yUp + 2.2));
+      if (d) this.hop(d, 380, jump);
+      await sleep(190);
+      // 頂到：方塊往上彈、震動，噴出道具
+      t.animate([{ transform: `${B} translateY(0) rotate(0)` }, { transform: `${B} translateY(${-1.4 * this.px()}px) rotate(-4deg)`, offset: 0.3 },
+        { transform: `${B} translateY(0) rotate(4deg)`, offset: 0.6 }, { transform: `${B} translateX(${-0.4 * this.px()}px) rotate(-2deg)`, offset: 0.8 },
+        { transform: `${B} translateY(0) rotate(0)` }], { duration: 360, easing: "ease-out" });
+      this.fxDust(cx, yUp - 2, { n: 8, spread: 3, colors: ["#fff6b0", "#ffd24a", "#ffffff"] });
+      if (s.item) {
+        const it = el("div", "pickup-pop", this.fx);
+        it.appendChild(this.sprites.img("items", s.item));
+        it.style.left = cq(cx); it.style.top = cq(yUp - 2.2);
+        it.animate([{ transform: "translate(-50%, -50%) translateY(0) scale(.4)", opacity: 1 },
+          { transform: `translate(-50%, -50%) translateY(${-7 * this.px()}px) scale(1.15)`, opacity: 1, offset: 0.45 },
+          { transform: `translate(-50%, -50%) translateY(${-8.5 * this.px()}px) scale(1)`, opacity: 1, offset: 0.8 },
+          { transform: `translate(-50%, -50%) translateY(${-9 * this.px()}px) scale(.9)`, opacity: 0 }],
+        { duration: 1100, easing: "ease-out", fill: "forwards" }).onfinish = () => it.remove();
+      }
+      await sleep(420);
+      // 方塊消失（縮小＋閃光）
+      t.animate([{ transform: `${B} scale(1)`, opacity: 1 }, { transform: `${B} scale(1.25)`, opacity: 1, offset: 0.3 },
+        { transform: `${B} scale(0)`, opacity: 0 }], { duration: 320, easing: "ease-in", fill: "forwards" }).onfinish = () => t.remove();
+      this.fxDust(cx, yUp, { n: 10, spread: 4, colors: ["#f6b81c", "#ffd24a", "#a8680a", "#fff0a0"] });
+      await sleep(560);
     }
 
     /** 咚咚砸爛底下的？方塊、草或門：壓扁、碎片四散後消失。 */
@@ -980,69 +1109,73 @@
       d.classList.remove("moving");
     }
 
-    /** 大風吹：球蓋姆用釣竿分別把兩人吊起，在空中交換位置後放下。（鏡頭全圖） */
+    // ================= 球蓋姆（V1.9：會上下移動，在格子上方一段距離處吊起與放下） =================
+    lakituRig() {
+      const px = this.px();
+      const lak = el("div", "lakitu", this.fx);
+      lak.appendChild(this.sprites.img("fx", "lakitu"));
+      const line = el("div", "rod-line", this.fx), hook = el("div", "rod-hook", this.fx);
+      const rig = { x: -14, y: 0, ext: 0, hung: null, lak, line, hook };
+      rig.draw = () => {
+        lak.style.left = cq(rig.x - LAKITU_TIP.dx); lak.style.top = cq(rig.y - LAKITU_TIP.dy);
+        line.style.left = (rig.x * px) + "px"; line.style.top = (rig.y * px) + "px";       // 釣線從竿頂垂直往下
+        line.style.width = Math.max(0.01, rig.ext * px) + "px";
+        line.style.transform = `rotate(${Math.PI / 2}rad)`;
+        hook.style.left = (rig.x * px) + "px"; hook.style.top = ((rig.y + rig.ext) * px) + "px";
+        line.style.visibility = hook.style.visibility = rig.ext > 0.05 ? "visible" : "hidden";
+        if (rig.hung) { rig.hung.style.left = cq(rig.x); rig.hung.style.top = cq(rig.y + rig.ext + 5.6); }
+      };
+      rig.remove = () => { [lak, line, hook].forEach((e) => e.remove()); };
+      return rig;
+    }
+    async rigFly(rig, x, y, ms, ease) {
+      const x0 = rig.x, y0 = rig.y;
+      await tween(Math.max(60, ms), (k) => { rig.x = x0 + (x - x0) * k; rig.y = y0 + (y - y0) * k; rig.draw(); }, ease || EASE.inout);
+    }
+    /** 把角色 d 從 from 格吊到 to 格。speed > 1 時整段加快。 */
+    async rigTransport(rig, pid, from, to, speed) {
+      const d = this.pieces[pid];
+      if (!d) return;
+      const sp = speed || 1, LINE = 6, HEAD = 5.6;
+      const A = this.feet(this.cellCoord[from]), B = this.feet(this.cellCoord[to]);
+      const hi = Math.min(A.y, B.y) - 24;                               // 巡航高度（最上層時會超出鏡頭）
+      const hover = (p) => p.y - HEAD - LINE;                           // 吊起／放下時，竿頂在格子上方這個高度
+      d.classList.add("moving");
+      d.style.transition = "none";
+      await this.rigFly(rig, A.x, Math.min(rig.y, hi), Math.abs(rig.x - A.x) * 22 / sp, EASE.out);
+      await this.rigFly(rig, A.x, hover(A), 420 / sp);                  // 往下降到格子上方
+      await tween(260 / sp, (k) => { rig.ext = LINE * k; rig.draw(); }, EASE.out);   // 放下釣線勾住
+      rig.hung = d; d.classList.add("hung");
+      await this.rigFly(rig, A.x, hi, 520 / sp);                        // 往上把人吊起
+      await this.rigFly(rig, B.x, hi, Math.max(300, Math.hypot(B.x - A.x, 0) * 18) / sp);
+      await this.rigFly(rig, B.x, hover(B), 520 / sp);                  // 降到目的格上方，把人放下
+      rig.hung = null; d.classList.remove("hung");
+      d.style.left = cq(B.x); d.style.top = cq(B.y);
+      this.hop(d, 220, 1.4);
+      this.fxDust(B.x, B.y - 0.4, { n: 6, spread: 3 });
+      await tween(220 / sp, (k) => { rig.ext = LINE * (1 - k); rig.draw(); }, EASE.in);
+      rig.ext = 0;
+      await this.rigFly(rig, B.x, hi, 360 / sp, EASE.out);
+      this.pos[pid] = Object.assign({}, this.cellCoord[to]);
+      d.style.transition = "";
+      d.classList.remove("moving");
+    }
+
+    /** 大風吹：球蓋姆快速地「分別」把兩人吊到對方的位置。（鏡頭全圖） */
     async playSwap(s) {
       this.camWide();
       const [mA, mB] = s.moves;
-      const dA = this.pieces[mA.player], dB = this.pieces[mB.player];
-      if (!dA || !dB) return;
-      const px = this.px();
+      if (!this.pieces[mA.player] || !this.pieces[mB.player]) return;
+      const rig = this.lakituRig();
       const A0 = this.feet(this.cellCoord[mA.from]), B0 = this.feet(this.cellCoord[mB.from]);
-      const A1 = this.feet(this.cellCoord[mA.to]), B1 = this.feet(this.cellCoord[mB.to]);
-      const mid = (A0.x + B0.x) / 2;
-      const Ly = Math.max(6, Math.min(A0.y, B0.y) - 20);
-      const hang = Ly + 11;
-      const lak = el("div", "lakitu", this.fx);
-      lak.appendChild(this.sprites.img("fx", "lakitu"));
-      const lineA = el("div", "rod-line", this.fx), lineB = el("div", "rod-line", this.fx);
-      const hookA = el("div", "rod-hook", this.fx), hookB = el("div", "rod-hook", this.fx);
-      const setLine = (line, hook, x1, y1, x2, y2) => {
-        const dx = (x2 - x1) * px, dy = (y2 - y1) * px;
-        line.style.left = (x1 * px) + "px"; line.style.top = (y1 * px) + "px";
-        line.style.width = Math.hypot(dx, dy) + "px";
-        line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-        hook.style.left = (x2 * px) + "px"; hook.style.top = (y2 * px) + "px";
-      };
-      let lx = -10;
-      const place = () => { lak.style.left = cq(lx); lak.style.top = cq(Ly); };
-      const state = { a: { x: A0.x, y: A0.y }, b: { x: B0.x, y: B0.y }, ext: 0, spread: 0 };
-      const headOf = (p) => ({ x: p.x, y: p.y - 5.6 });
-      const rodA = () => ({ x: lx - 3.2, y: Ly + 1.5 }), rodB = () => ({ x: lx + 3.2, y: Ly + 1.5 });
-      const redraw = () => {
-        place();
-        const ha = headOf({ x: state.a.x - 3.2 * state.spread, y: state.a.y }), hb = headOf({ x: state.b.x + 3.2 * state.spread, y: state.b.y }), ra = rodA(), rb = rodB();
-        const tipA = { x: ra.x + (ha.x - ra.x) * state.ext, y: ra.y + (ha.y - ra.y) * state.ext };
-        const tipB = { x: rb.x + (hb.x - rb.x) * state.ext, y: rb.y + (hb.y - rb.y) * state.ext };
-        setLine(lineA, hookA, ra.x, ra.y, tipA.x, tipA.y);
-        setLine(lineB, hookB, rb.x, rb.y, tipB.x, tipB.y);
-        [[dA, state.a, -1], [dB, state.b, 1]].forEach(([d, p, sgn]) => { d.style.left = cq(p.x + sgn * 3.2 * state.spread); d.style.top = cq(p.y); });
-      };
-      dA.classList.add("moving"); dB.classList.add("moving");
-      redraw();
+      rig.x = -14; rig.y = Math.min(A0.y, B0.y) - 24; rig.draw();
       try {
-        await tween(520, (k) => { lx = -10 + (mid + 10) * k; redraw(); }, EASE.out);
-        await tween(520, (k) => { state.ext = k; redraw(); }, EASE.inout);
-        dA.classList.add("hung"); dB.classList.add("hung");
-        await tween(620, (k) => {
-          state.a.y = A0.y + (hang - A0.y) * k; state.b.y = B0.y + (hang - B0.y) * k; state.spread = k; redraw();
-        }, EASE.inout);
-        await tween(900, (k) => {
-          const arc = Math.sin(k * Math.PI) * 2.4;
-          state.a.x = A0.x + (A1.x - A0.x) * k; state.b.x = B0.x + (B1.x - B0.x) * k;
-          state.a.y = hang + arc; state.b.y = hang - arc; redraw();
-        }, EASE.inout);
-        await tween(620, (k) => {
-          state.a.y = hang + (A1.y - hang) * k; state.b.y = hang + (B1.y - hang) * k; state.spread = 1 - k; redraw();
-        }, EASE.inout);
-        dA.classList.remove("hung"); dB.classList.remove("hung");
-        await tween(380, (k) => { state.ext = 1 - k; redraw(); }, EASE.inout);
-        this.hop(dA, 240, 1.6); this.hop(dB, 240, 1.6);
-        await tween(560, (k) => { lx = mid + (112 - mid) * k; redraw(); }, EASE.in);
+        await this.rigTransport(rig, mA.player, mA.from, mA.to, 1.7);
+        await this.rigTransport(rig, mB.player, mB.from, mB.to, 1.7);
+        await this.rigFly(rig, 118, rig.y, 600, EASE.in);
       } finally {
-        [lak, lineA, lineB, hookA, hookB].forEach((e) => e.remove());
-        dA.classList.remove("hung", "moving"); dB.classList.remove("hung", "moving");
-        this.pos[mA.player] = Object.assign({}, this.cellCoord[mA.to]);
-        this.pos[mB.player] = Object.assign({}, this.cellCoord[mB.to]);
+        rig.remove();
+        [mA, mB].forEach((m) => { const d = this.pieces[m.player]; if (d) { d.classList.remove("hung", "moving"); d.style.transition = ""; } this.pos[m.player] = Object.assign({}, this.cellCoord[m.to]); });
         this.layoutPieces();
       }
     }
@@ -1050,52 +1183,261 @@
     /** 球蓋姆把單一角色吊到指定格子（作弊選單的傳送）。 */
     async playCarry(s) {
       this.camWide();
-      const d = this.pieces[s.player];
-      if (!d) return;
-      const px = this.px();
+      if (!this.pieces[s.player]) return;
+      const rig = this.lakituRig();
       const A0 = this.feet(this.cellCoord[s.from]), A1 = this.feet(this.cellCoord[s.to]);
-      const Ly = Math.max(6, Math.min(A0.y, A1.y) - 20);
-      const hang = Ly + 11;
-      const lak = el("div", "lakitu", this.fx);
-      lak.appendChild(this.sprites.img("fx", "lakitu"));
-      const line = el("div", "rod-line", this.fx), hook = el("div", "rod-hook", this.fx);
-      let lx = -10;
-      const st = { x: A0.x, y: A0.y, ext: 0 };
-      const redraw = () => {
-        lak.style.left = cq(lx); lak.style.top = cq(Ly);
-        const r = { x: lx - 3.2, y: Ly + 1.5 }, h = { x: st.x, y: st.y - 5.6 };
-        const tx = r.x + (h.x - r.x) * st.ext, ty = r.y + (h.y - r.y) * st.ext;
-        const dx = (tx - r.x) * px, dy = (ty - r.y) * px;
-        line.style.left = (r.x * px) + "px"; line.style.top = (r.y * px) + "px";
-        line.style.width = Math.hypot(dx, dy) + "px"; line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-        hook.style.left = (tx * px) + "px"; hook.style.top = (ty * px) + "px";
-        d.style.left = cq(st.x); d.style.top = cq(st.y);
-      };
-      d.classList.add("moving");
-      redraw();
+      rig.x = -14; rig.y = Math.min(A0.y, A1.y) - 24; rig.draw();
       try {
-        await tween(520, (k) => { lx = -10 + (A0.x + 3.2 + 10) * k; redraw(); }, EASE.out);
-        await tween(480, (k) => { st.ext = k; redraw(); }, EASE.inout);
-        d.classList.add("hung");
-        await tween(600, (k) => { st.y = A0.y + (hang - A0.y) * k; lx = A0.x + 3.2; redraw(); }, EASE.inout);
-        await tween(1000, (k) => {
-          const arc = Math.sin(k * Math.PI) * 2.4;
-          st.x = A0.x + (A1.x - A0.x) * k; st.y = hang + arc; lx = st.x + 3.2; redraw();
-        }, EASE.inout);
-        await tween(600, (k) => { st.y = hang + (A1.y - hang) * k; redraw(); }, EASE.inout);
-        d.classList.remove("hung");
-        await tween(360, (k) => { st.ext = 1 - k; redraw(); }, EASE.inout);
-        this.hop(d, 240, 1.6);
-        await tween(520, (k) => { lx = (A1.x + 3.2) + (112 - (A1.x + 3.2)) * k; redraw(); }, EASE.in);
+        await this.rigTransport(rig, s.player, s.from, s.to, 1);
+        await this.rigFly(rig, 118, rig.y, 700, EASE.in);
       } finally {
-        [lak, line, hook].forEach((e) => e.remove());
-        d.classList.remove("hung", "moving");
+        rig.remove();
+        const d = this.pieces[s.player];
+        if (d) { d.classList.remove("hung", "moving"); d.style.transition = ""; }
         this.pos[s.player] = Object.assign({}, this.cellCoord[s.to]);
         this.layoutPieces();
       }
     }
 
+    // ================= V1.7：開局水管進場 =================
+    /** 地圖左上角從鏡頭外降下一根水管，玩家依序掉出來、摔在第一層旁的地上，爬起來走到起點。 */
+    async playPipeEntry(pids) {
+      this.camWide();
+      const ids = pids || Object.keys(this.pieces).map(Number);
+      ids.forEach((id) => { const d = this.pieces[id]; if (d) d.classList.add("offstage"); });
+      const PX = -6.6, MOUTH = 2;                             // 水管中心 x、管口（下緣）y（cqw）
+      const pipe = el("div", "entry-pipe", this.fx);
+      pipe.style.left = cq(PX);
+      const body = el("div", "pipe-body", pipe);
+      pipe.appendChild(this.sprites.img("tiles", "pipe_out_back", "pipe-cap"));
+      pipe.appendChild(this.sprites.img("tiles", "pipe_out_front", "pipe-cap"));
+      const setPipe = (yMouth) => { pipe.style.top = cq(yMouth - 40); };
+      setPipe(-40);
+      await sleep(250);
+      await tween(700, (k) => setPipe(-40 + (MOUTH + 40) * k), EASE.out);
+      this.shake("small");
+      await sleep(250);
+      const n = ids.length;
+      const landX = (i) => PX - ((n - 1) / 2 - i) * 2.4;
+      const fall = ids.map((id, i) => (async () => {
+        await sleep(i * 380);
+        const d = this.pieces[id];
+        if (!d) return;
+        const sprite = d.querySelector(".sprite");
+        d.style.transition = "none";
+        d.classList.add("moving", "falling");
+        d.classList.remove("offstage");
+        const x0 = PX, y0 = MOUTH - 0.6, x1 = landX(i), y1 = this.geo.groundFeet;   // 從管子「裡面」開始掉（水管在角色前面）
+        d.style.left = cq(x0); d.style.top = cq(y0);
+        await tween(820, (k) => { d.style.left = cq(x0 + (x1 - x0) * k); d.style.top = cq(y0 + (y1 - y0) * k * k); }, null);
+        d.classList.remove("falling");
+        sprite.animate([{ transform: "scaleY(.5) scaleX(1.3)" }, { transform: "scaleY(1)" }], { duration: 320, easing: "ease-out" });
+        this.fxDust(x1, y1 - 0.4, { n: 12, spread: 5 });
+        this.shake("small");
+        d.classList.add("lying");
+      })());
+      await Promise.all(fall);
+      await sleep(700);
+      // 收回水管
+      tween(600, (k) => setPipe(MOUTH - (MOUTH + 40) * k), EASE.in).then(() => pipe.remove());
+      // 爬起來，走到起點再跳上去
+      const to = this.feet(this.cellCoord[1]);
+      await Promise.all(ids.map((id, i) => (async () => {
+        await sleep(i * 160);
+        const d = this.pieces[id];
+        if (!d) return;
+        d.classList.remove("lying");
+        this.hop(d, 260, 1.4);
+        await sleep(300);
+        const x0 = landX(i), y0 = this.geo.groundFeet, xw = to.x - 3.2;
+        let w = 0;
+        const walker = setInterval(() => this.setPose(id, "w" + (w++ % 2), false), 110);
+        await tween(Math.max(300, (xw - x0) * 75), (k) => { d.style.left = cq(x0 + (xw - x0) * k); }, null);
+        clearInterval(walker);
+        this.setPose(id, "stand");
+        await tween(480, (k) => {
+          d.style.left = cq(xw + (to.x - xw) * k);
+          d.style.top = cq(y0 + (to.y - y0) * k - Math.sin(k * Math.PI) * 4);
+        }, EASE.inout);
+        this.fxDust(to.x, to.y - 0.4, { n: 6, spread: 3 });
+        d.classList.remove("moving");
+        d.style.transition = "";
+      })()));
+      ids.forEach((id) => { this.pos[id] = Object.assign({}, this.cellCoord[1]); });
+      this.layoutPieces();
+      await sleep(300);
+    }
+
+    // ================= V1.7：結局（地宮崩塌） =================
+    /** 勝利者爬上終點藤蔓離開 → 四個咚咚砸在 38／29／20／7 → 整張地圖崩塌成廢墟 → 其餘角色摔到最底下、無語。 */
+    async playEnding(state) {
+      const win = state.winner;
+      const wd = this.pieces[win];
+      // 1. 爬上藤蔓，離開地圖
+      this.camFollow(win);
+      await sleep(500);
+      if (wd) {
+        const from = this.feet(this.cellCoord[40]);
+        const b = this.bubble(wd, "我先走啦～", false);
+        wd.classList.add("moving");
+        wd.style.transition = "none";
+        let f = 0;
+        const climber = setInterval(() => this.setPose(win, String(f++ % 2)), 150);
+        wd.style.left = cq(from.x - 2);
+        await tween(2200, (k) => { wd.style.top = cq(from.y - k * 50); }, EASE.in);
+        clearInterval(climber);
+        b.remove();
+        wd.classList.add("offstage");
+      }
+      // 2. 四個咚咚高速砸下（站在那一格的角色先往左右閃開）
+      this.camWide();
+      await sleep(700);
+      const targets = [38, 29, 20, 7];
+      const others = state.players.filter((p) => p.id !== win);
+      for (const p of others) {
+        if (!targets.includes(p.position)) continue;
+        const d = this.pieces[p.id];
+        if (!d) continue;
+        const c = this.feet(this.cellCoord[p.position]);
+        const dir = this.cellCoord[p.position].col >= 9 ? -1 : (this.cellCoord[p.position].col <= 0 ? 1 : (p.id % 2 ? 1 : -1));
+        d.classList.add("moving");
+        d.style.transition = "none";
+        this.fxStar(c.x, c.y - 8, "!");
+        const x0 = parseFloat(d.style.left) || c.x;
+        await tween(320, (k) => { d.style.left = cq(x0 + dir * 4.4 * k); d.style.top = cq(c.y - Math.sin(k * Math.PI) * 3); }, EASE.out);
+        p._dodgeX = x0 + dir * 4.4;
+      }
+      // 先一陣天搖地動，每個人頭上冒出驚嘆號
+      const alarms = others.map((p) => this.pieces[p.id]).filter(Boolean).map((d) => this.bubble(d, "！", false));
+      alarms.forEach((b) => b.el.classList.add("alarm"));
+      this.root.classList.add("quake");
+      for (let i = 0; i < 6; i++) { this.fxDust(Math.random() * 100, 10 + Math.random() * 60, { n: 4, spread: 3, colors: ["#8a8aa0", "#a8501a"] }); await sleep(230); }
+      this.root.classList.remove("quake");
+      alarms.forEach((b) => b.remove());
+      // 咚咚高速砸下、間隔很短；每一下都震動並噴濺大量粒子
+      for (let i = 0; i < targets.length; i++) {
+        const cell = targets[i];
+        if (this.thwompEls[cell]) { this.thwompEls[cell].remove(); delete this.thwompEls[cell]; }
+        const t = this.makeThwomp(cell, win, true);
+        t.classList.add("fast");
+        await sleep(130);
+        const c = this.cellCoord[cell], cx = c.col * 10 + 5, cy = c.row * 10 + 8.4;
+        this.fxSplash(cx, cy);
+        this.fxDust(cx, cy, { n: 34, spread: 11, colors: ["#d0d0e0", "#8a8aa0", "#f0b060", "#a8501a", "#5a5a70"] });
+        this.fxDust(cx, cy - 3, { n: 18, spread: 7, colors: ["#ffe08a", "#ffffff", "#f0b060"] });
+        this.fxSmoke(cx - 3, cy - 2); this.fxSmoke(cx + 3, cy - 2);
+        this.shake("shake");
+        await sleep(190);
+      }
+      // 最後：強烈搖晃鏡頭並閃爍
+      this.shake("big"); this.flash();
+      await sleep(200); this.flash();
+      for (let i = 0; i < 18; i++) {
+        this.fxDust(Math.random() * 100, Math.random() * 70, { n: 10, spread: 7, colors: ["#d0d0e0", "#8a8aa0", "#5a5a70", "#f0b060", "#a8501a"] });
+        if (i % 3 === 0) this.fxSmoke(Math.random() * 100, 10 + Math.random() * 60);
+      }
+      await sleep(450);
+      this.shake("big");
+      // 4. 崩塌：每個元素以重力往下掉（下層先垮、上層隨後），落在地上依高度圖堆疊，只輕微傾斜
+      const root = this.root, br = root.getBoundingClientRect(), k = br.width / 100;
+      Object.values(this.pieces).forEach((d) => { d.style.zIndex = 60; });      // 角色永遠在最上層
+      this.tokens.style.zIndex = 50; this.fx.style.zIndex = 55;                 // 角色所在的圖層也要高於掉落的格子
+      const FLOOR = this.geo.groundFeet;
+      const BIN = 2, bins = new Array(Math.ceil(140 / BIN)).fill(0);          // x 從 -20 到 120（cqw）
+      const binOf = (x) => Math.max(0, Math.min(bins.length - 1, Math.floor((x + 20) / BIN)));
+      const parts = [...root.querySelectorAll(".tile.cell, .ladder, .pipe-body, .pipe-cap, .vine-body, .vine-top, .goal-vine, .goal-sign, .lbl-num, .lbl-chip, .lbl-sprite, .lbl-start, .token:not(.piece)")]
+        .map((e) => {
+          const r = e.getBoundingClientRect();
+          if (!r.width) return null;
+          return { e, x: (r.left - br.left) / k, y: (r.top - br.top) / k, w: r.width / k, h: r.height / k };
+        }).filter(Boolean)
+        .sort((p1, p2) => (p2.y + p2.h) - (p1.y + p1.h));                        // 下面的先掉
+      const G = 60;                                                              // 重力（cqw/s²，故意放慢）
+      const anims = parts.map((p, i) => {
+        const big = p.w * p.h > 30;
+        const tall = p.h > p.w * 2.2;                                            // 管子、藤蔓、梯子這類細長的東西會倒下
+        const drift = (Math.random() - 0.5) * (big ? 4 : 8);
+        const cx = p.x + p.w / 2 + drift;
+        const fw = tall ? Math.min(p.h, 18) : p.w;                                 // 倒下後佔的寬度
+        const b0 = binOf(cx - fw / 2), b1 = binOf(cx + fw / 2);
+        let top = 0;
+        for (let b = b0; b <= b1; b++) top = Math.max(top, bins[b]);
+        if (big) {                                                                 // 只有大塊的會把廢墟堆高；碎片只落在表面
+          const thick = (tall ? p.w : Math.min(p.h, p.w)) * 0.3;
+          for (let b = b0; b <= b1; b++) bins[b] = Math.min(top + thick, 22);
+        }
+        const half = tall ? p.w / 2 : p.h / 2;
+        const restY = FLOOR - top - half - (p.y + p.h / 2);                        // 中心要移動的距離
+        const fall = Math.max(1, restY);
+        const t = Math.sqrt(2 * fall / G) * 1000;
+        const rot = tall ? (Math.random() < 0.5 ? -1 : 1) * (78 + Math.random() * 14) : (Math.random() - 0.5) * (big ? 34 : 70);
+        const delay = (70 - (p.y + p.h)) * 22 + Math.random() * 260;
+        const base = getComputedStyle(p.e).transform;
+        const b0s = base === "none" ? "" : base + " ";
+        p.e.style.zIndex = 20;
+        const kf = [];
+        const steps = 10;
+        for (let j = 0; j <= steps; j++) {                                        // 自由落體：位移與時間平方成正比
+          const q = j / steps;
+          kf.push({ offset: q * 0.86, transform: `${b0s}translate(${drift * q * k}px, ${restY * q * q * k}px) rotate(${rot * q * 0.7}deg)` });
+        }
+        kf.push({ offset: 0.93, transform: `${b0s}translate(${drift * k}px, ${(restY - Math.min(1.2, fall * 0.04)) * k}px) rotate(${rot * 0.9}deg)` });   // 落地小彈跳
+        kf.push({ offset: 1, transform: `${b0s}translate(${drift * k}px, ${restY * k}px) rotate(${rot}deg)` });
+        const an = p.e.animate(kf, { duration: t / 0.86, delay: Math.max(0, delay), easing: "linear", fill: "forwards" });
+        if (big && i % 3 === 0) setTimeout(() => this.fxDust(cx, FLOOR - top, { n: 5, spread: 4, colors: ["#d0d0e0", "#8a8aa0", "#a8501a"] }), Math.max(0, delay) + t);
+        return an.finished.catch(() => {});
+      });
+      // 其餘角色跟著摔到最底下，落在廢墟堆的上面（不會被埋住）
+      const survivors = others.map((p, i) => (async () => {
+        const d = this.pieces[p.id];
+        if (!d) return;
+        const c = this.feet(this.cellCoord[p.position]);
+        const x0 = p._dodgeX != null ? p._dodgeX : (parseFloat(d.style.left) || c.x), y0 = parseFloat(d.style.top) || c.y;
+        await sleep(Math.max(0, (70 - y0) * 22) + 500 + i * 120);
+        d.classList.add("moving", "falling");
+        d.style.transition = "none";
+        const x1 = Math.max(4, Math.min(96, x0 + (Math.random() - 0.5) * 6));
+        const dist = Math.max(1, FLOOR - y0);
+        await tween(Math.sqrt(2 * dist / G) * 1000 + 300, (q) => {
+          d.style.left = cq(x0 + (x1 - x0) * q); d.style.top = cq(y0 + (FLOOR - y0) * q * q);
+        }, EASE.lin);
+        d.classList.remove("falling");
+        d.style.top = cq(FLOOR);                                                   // 跌到地板上（圖層仍在廢墟之上）
+        d.querySelector(".sprite").animate([{ transform: "scaleY(.5) scaleX(1.3)" }, { transform: "scaleY(1)" }], { duration: 320 });
+        this.fxDust(x1, FLOOR - 0.4, { n: 10, spread: 5 });
+        d.classList.add("lying");
+      })());
+      await Promise.all(anims.concat(survivors));
+      // 廢墟堆最後才穩定：把角色再放到最終的堆頂
+      others.forEach((p) => { const d = this.pieces[p.id]; if (d) d.style.top = cq(FLOOR); });
+      this.shake("shake");
+      for (let i = 0; i < 8; i++) this.fxSmoke(20 + Math.random() * 60, 66 + Math.random() * 8);
+      await sleep(900);
+      // 5. 爬起來、無語
+      const bubbles = [];
+      for (const p of others) {
+        const d = this.pieces[p.id];
+        if (!d) continue;
+        d.classList.remove("lying");
+        this.hop(d, 260, 1.2);
+        await sleep(160);
+        bubbles.push(this.bubble(d, "……", false));
+      }
+      await sleep(1700);
+      bubbles.forEach((b) => b.remove());
+    }
+
+    fxSmoke(x, y) {
+      const s = el("div", "fx-smoke", this.fx);
+      s.style.left = cq(x); s.style.top = cq(y);
+      const sz = 4 + Math.random() * 6;
+      s.style.width = s.style.height = cq(sz);
+      s.animate([{ transform: "translate(-50%, -50%) scale(.3)", opacity: 0.9 }, { transform: `translate(-50%, -50%) translateY(${-3 * this.px()}px) scale(1.6)`, opacity: 0 }],
+        { duration: 1400 + Math.random() * 600, easing: "ease-out", fill: "forwards" }).onfinish = () => s.remove();
+    }
+
     destroy() {
+      clearInterval(this.sproutTimer); this.sproutTimer = null;
       this.root.innerHTML = "";
       this.pieces = {}; this.pos = {}; this.qEls = {}; this.thwompEls = {}; this.sproutEls = {}; this.doorEls = {};
       this.previewEl = null; this.placementEl = null; this.cellTargetEls = [];

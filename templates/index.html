@@ -45,21 +45,22 @@
     </div>
   </section>
 
-  <!-- 3. 角色選擇：四座展示台，玩家依序挑選，選走的角色會被鎖住 -->
+  <!-- 3. 角色選擇：晴天地面上的水管，四位角色排在空中；選走的角色會消失 -->
   <section id="screen-chars" class="screen" data-screen="chars">
-    <div class="select-hall">
+    <div id="sel-stage" class="scene-stage" aria-label="選角場景"></div>
+    <div class="sel-ui" id="sel-ui">
       <div class="select-head">
         <h2 id="select-title">選擇角色</h2>
-        <p class="muted" id="select-sub">點選展示台上的角色。選走的角色會被鎖住；角色只是棋子，不影響規則。</p>
+        <p id="select-sub">點選空中的角色。選走的角色會消失；角色只是棋子，不影響規則。</p>
         <div class="select-slots" id="select-slots"></div>
       </div>
-      <div class="pedestals" id="pedestals"></div>
       <div class="menu-actions select-actions">
         <button class="btn small" id="btn-chars-back" type="button">← 返回</button>
         <button class="btn small" id="btn-chars-undo" type="button" disabled>↶ 重選上一位</button>
         <button class="btn big" id="btn-begin" type="button" disabled>開始冒險！</button>
       </div>
     </div>
+    <button id="sel-skip" class="btn small scene-skip" type="button" hidden>跳過 ▶</button>
   </section>
 
   <!-- 4. 遊戲畫面：全螢幕舞台 + 鏡頭；沒有側邊 HUD -->
@@ -104,20 +105,32 @@
     </div>
   </section>
 
-  <!-- 勝利畫面 -->
-  <div id="victory" class="overlay" hidden>
-    <div class="victory-card panel">
-      <div class="confetti" aria-hidden="true"></div>
-      <div class="victory-castle" id="victory-castle"></div>
-      <h2 id="victory-title">勝利！</h2>
-      <div class="victory-winner" id="victory-winner"></div>
-      <p id="victory-sub" class="muted"></p>
-      <div class="menu-actions">
-        <button class="btn big" id="btn-again" type="button">再玩一次（相同角色）</button>
-        <button class="btn" id="btn-victory-menu" type="button">回到主選單</button>
+  <!-- 5. 結局：雲上的白色城堡與金幣山 -->
+  <section id="screen-ending" class="screen" data-screen="ending">
+    <div id="end-stage" class="scene-stage" aria-label="結局場景"></div>
+    <div id="end-fx"></div>
+    <div id="victory" class="victory-float" hidden>
+      <div class="victory-card panel">
+        <h2 id="victory-title">勝利！</h2>
+        <div class="victory-winner" id="victory-winner"></div>
+        <p id="victory-sub" class="muted"></p>
+        <div class="menu-actions">
+          <button class="btn big" id="btn-victory-menu" type="button">回到主畫面</button>
+          <button class="btn" id="btn-again" type="button">再玩一次（相同角色）</button>
+        </div>
       </div>
     </div>
+  </section>
+
+  <!-- 轉場：黑色小方塊 -->
+  <div id="transition" hidden>
+    <canvas></canvas>
+    <div id="transition-card" hidden></div>
   </div>
+
+
+  <!-- 勝利畫面 -->
+
 
   <!-- 通用對話框 -->
   <div id="modal" class="overlay" hidden>
@@ -154,6 +167,7 @@
 <script src="{{ url_for('static', filename='js/board_renderer_2d.js') }}"></script>
 <script src="{{ url_for('static', filename='js/ui.js') }}"></script>
 <script src="{{ url_for('static', filename='js/intro.js') }}"></script>
+<script src="{{ url_for('static', filename='js/scenes.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

@@ -81,7 +81,7 @@ class Game:
         self._seq = 0
         self._events = []
         self._anim = []
-        self._emit("system", "遊戲開始！目標：比其他玩家更早、剛好抵達第 40 格的城堡。")
+        self._emit("system", "遊戲開始！目標：比其他玩家更早、剛好抵達第 40 格（終點藤蔓）。")
         self._spawn_items(initial=True)
         self._spawn_hidden(initial=True)
         self._emit("turn", f"第 {self.round} 回合開始，輪到 {self.players[0]['name']}。", player=0)
@@ -266,7 +266,7 @@ class Game:
         player["items"][item_id] = player["items"].get(item_id, 0) + 1
         self._emit("pickup", f"❔ {player['name']} 撿到了道具：「{ITEMS[item_id]['name']}」！",
                    player=player["id"], item=item_id, cell=pos)
-        self._anim.append({"type": "pickup", "player": player["id"], "cell": pos})
+        self._anim.append({"type": "pickup", "player": player["id"], "cell": pos, "item": item_id})
 
     def _arrive(self, player):
         """抵達某格：若踩到隱藏道具的「觸發點」，立刻提示並長出一株草（持續到被拔起），
@@ -516,7 +516,7 @@ class Game:
         if player["position"] == BOARD_SIZE:
             self.winner = player["id"]
             self.phase = PHASE_OVER
-            self._emit("win", f"🏆 {player['name']} 剛好抵達終點城堡，獲得勝利！遊戲結束。",
+            self._emit("win", f"🏆 {player['name']} 剛好抵達終點，爬上藤蔓逃出地宮！遊戲結束。",
                        player=player["id"])
         else:
             self.phase = PHASE_END

@@ -79,14 +79,12 @@ def suite(page):
     page.wait_for_timeout(700)
     spin_vals = {v for v in C.stop_sampling(page) if v}
     check("轉動中點數快速變換", len(spin_vals) >= 3, spin_vals)
-    C.click_blank(page)
-    check("轉動中點空白處不會取消（鏡頭仍鎖定骰子）", C.cam(page) == "focus" and ui(page, "S.ui.dice.mode") == "spin")
     page.screenshot(path=f"{SHOTS}/u3_dice_spin.png")
     import time as _t
     t0 = _t.time()
-    page.click("#dice-ui", force=True)
+    C.click_blank(page)       # V1.6.1：轉動中點畫面任何地方都能讓骰子停下（不會變成查看全圖）
     page.wait_for_function("window.__escape.S.ui.dice.mode === 'stopping'")
-    check("再點一次骰子：骰子開始減速（鏡頭仍為 3）", C.cam(page) == "focus")
+    check("轉動中點空白處：骰子開始減速，不會取消或切成全圖（鏡頭仍為 3）", C.cam(page) == "focus")
     page.wait_for_function("window.__escape.S.state.phase === 'await_item' && !window.__escape.S.busy", timeout=20000)
     dt = _t.time() - t0
     check("骰子緩慢停下（耗時 > 1 秒），最終點數為後端決定的 5", dt > 1.0 and g.pending["raw"] == 5 and page.evaluate("document.getElementById('dice-ui').dataset.value") == "5", (round(dt, 2), g.pending["raw"]))
@@ -253,7 +251,7 @@ def suite(page):
     check("幸運骰子生效的回合：頭上骰子改為金色數字面（-9、-6、-3、3、6、9）", page.locator("#dice-ui.numeric").count() == 1)
     vals = set()
     C.start_sampling(page, "document.querySelector('#dice-ui .num') && document.querySelector('#dice-ui .num').textContent", step=60)
-    page.wait_for_timeout(2500)
+    page.wait_for_timeout(6500)       # 待機骰子每 0.7 秒隨機換一面：取樣 ~9 次，湊不到 3 種不同面的機率可忽略（2.5 秒的舊寫法約 5% 會偶發失敗）
     vals = {v for v in C.stop_sampling(page) if v}
     check("幸運骰子的骰子循環顯示 -9、-6、-3、3、6、9", vals <= {"-9", "-6", "-3", "3", "6", "9", "?"} and len(vals) >= 3, vals)
     page.screenshot(path=f"{SHOTS}/u9_lucky_dice.png")

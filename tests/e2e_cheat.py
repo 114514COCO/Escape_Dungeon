@@ -77,9 +77,8 @@ def suite(page):
     C.start_sampling(page, "[document.querySelectorAll('.lakitu').length, document.querySelector('.piece[data-player=\"0\"]').classList.contains('hung'), window.__escape.camMode()]", step=40)
     page.click("#modal-number-ok")
     page.wait_for_function("window.__escape.S.state.players[0].position === 27", timeout=10000)
-    page.wait_for_timeout(1200)
+    C.wait_idle(page, 30000)                      # V1.9：球蓋姆先降下來才吊起，取樣整段動畫
     sam = C.stop_sampling(page)
-    C.wait_idle(page, 30000)
     check("c：玩家被傳送到第 27 格（引擎與畫面一致）", g.players[0]["position"] == 27 and C.piece_cell(page, 0) == 27)
     check("c：球蓋姆出現、並把角色吊起（hung）", any(x[0] >= 1 for x in sam) and any(x[1] for x in sam), sam[:3])
     check("c：傳送後仍是擲骰階段，可繼續擲骰", g.phase == "await_roll" and C.shown(page, "#dice-ui"))

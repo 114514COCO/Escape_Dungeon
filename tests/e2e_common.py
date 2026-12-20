@@ -63,7 +63,8 @@ def new_game_via_ui(page, n):
 def pick_default(page, n):
     """選角畫面：玩家 1..n 依序點選展示台上的 紅、綠、粉、黃。"""
     for c in ["red", "green", "pink", "yellow"][:n]:
-        page.click(f".pedestal[data-char='{c}']")
+        page.click(f".sel-char[data-char='{c}']", force=True)   # 角色在空中輕輕浮動，force 避免等待「靜止」
+    page.wait_for_function(f"document.querySelectorAll('.sel-char.taken').length >= {n}", timeout=5000)   # V1.8：先做完動作才消失
 
 
 def prep(g, dice=(), cur=0, **pos):
@@ -155,6 +156,8 @@ def run_suite(name, fn):
         ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
         if not os.environ.get("E2E_SHOW_INTRO"):
             ctx.add_init_script("try { localStorage.setItem('escape_intro_seen', '1'); } catch (e) {}")    # 其他測試略過開場動畫
+        if not os.environ.get("E2E_SHOW_CUTSCENES"):
+            ctx.add_init_script("try { localStorage.setItem('escape_skip_cutscenes', '1'); } catch (e) {}")  # 其他測試略過選角過場／轉場／水管進場／結局動畫
         page = ctx.new_page()
         page.on("console", lambda m: console_problems.append(m.text) if m.type in ("error", "warning") else None)
         page.on("pageerror", lambda e: console_problems.append("pageerror: " + str(e)))

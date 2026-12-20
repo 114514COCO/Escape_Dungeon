@@ -21,6 +21,8 @@
 
   // ------------------------------------------------------------ 畫面切換
   function show(name) {
+    if (name !== "chars" && window.Scenes) Scenes.SelectScene.stop();
+    if (name !== "ending" && window.Scenes) Scenes.EndingScene.stop();
     document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.dataset.screen === name));
     $("debug-panel").hidden = !(name === "game" && S.cfg && S.cfg.debug);
     if (name === "game" && S.cam) { S.cam.resize(); S.cam.snap(); }
@@ -44,18 +46,30 @@
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn count-btn"; b.dataset.count = n;
       b.innerHTML = `${n}<small>名玩家</small>`;
-      b.addEventListener("click", () => { S.count = n; S.selection = []; renderCharScreen(); show("chars"); });
+      b.addEventListener("click", () => { S.count = n; S.selection = []; openSelect(); });
       row.appendChild(b);
     }
   }
 
-  /** 選角：四座展示台，玩家 1..N 依序挑選；選走的角色會被鎖住。 */
+  /** 選角：晴天地面的場景，四位角色排在空中；玩家 1..N 依序點選，選走的角色會消失。 */
+  const skipCutscenes = () => { try { return localStorage.getItem("escape_skip_cutscenes") === "1"; } catch (e) { return false; } };
+  function openSelect() {
+    show("chars");
+    $("sel-ui").classList.remove("playing");
+    $("sel-skip").hidden = true;
+    Scenes.SelectScene.open(S.cfg.characters, (id) => {
+      if (S.cutscene || S.selection.length >= S.count || S.selection.includes(id)) return;
+      S.selection.push(id);
+      renderCharScreen();
+    });
+    renderCharScreen();
+  }
   function renderCharScreen() {
     const sel = S.selection, n = S.count, done = sel.length >= n;
     const turn = sel.length;
     $("select-title").textContent = done ? "全員就緒！" : `玩家 ${turn + 1}，請選擇你的角色`;
     $("select-sub").textContent = done ? "確認無誤就按「開始冒險！」；想改可以按「重選上一位」。"
-      : "點選展示台上的角色。選走的角色會被鎖住；角色只是棋子，不影響規則。";
+      : "點選空中的角色。選走的角色會消失；角色只是棋子，不影響規則。";
     const slots = $("select-slots");
     slots.innerHTML = "";
     for (let i = 0; i < n; i++) {
@@ -65,51 +79,44 @@
       if (i < turn) d.style.borderColor = charColor(sel[i]);
       slots.appendChild(d);
     }
-    const ped = $("pedestals");
-    ped.innerHTML = "";
-    S.cfg.characters.forEach((ch) => {
-      const owner = sel.indexOf(ch.id);
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "pedestal" + (owner >= 0 ? " taken" : "") + (owner === turn - 1 && owner >= 0 && S.justPicked === ch.id ? " mine" : "");
-      b.dataset.char = ch.id;
-      b.innerHTML = '<div class="spot"></div>';
-      const fig = document.createElement("div");
-      fig.className = "figure";
-      fig.appendChild(Sprites.img("characters", ch.id));
-      b.appendChild(fig);
-      if (owner >= 0) {
-        const badge = document.createElement("div");
-        badge.className = "badge";
-        badge.style.background = ch.color;
-        if (ch.id === "yellow") { badge.style.color = "#231815"; badge.style.textShadow = "none"; }
-        badge.textContent = `P${owner + 1}`;
-        b.appendChild(badge);
-        b.insertAdjacentHTML("beforeend", '<div class="lock">🔒</div>');
-      }
-      b.insertAdjacentHTML("beforeend", `<div class="base"><b>${ch.name}</b><small>${ch.tag}</small></div>`);
-      b.addEventListener("click", () => {
-        if (S.selection.length >= S.count || S.selection.includes(ch.id)) return;
-        S.selection.push(ch.id);
-        S.justPicked = ch.id;
-        renderCharScreen();
-      });
-      ped.appendChild(b);
-    });
+    S.cfg.characters.forEach((ch) => Scenes.SelectScene.setTaken(ch.id, sel.includes(ch.id)));
+    S.cfg.characters.forEach((ch) => Scenes.SelectScene.setGone(ch.id, done && !sel.includes(ch.id)));   // 選完後，沒被選的角色與雲消失
     $("btn-chars-undo").disabled = sel.length === 0;
     $("btn-begin").disabled = !done;
   }
 
   async function beginGame() {
+    if (S.cutscene) return;
+    let res;
     try {
-      const res = await API.post("api/new", { characters: S.selection });
+      res = await API.post("api/new", { characters: S.selection });
       sessionStorage.setItem("escape_game_id", res.state.game_id);
-      enterGame(res.state, false);
-    } catch (e) { UI.toast(e.message); }
+    } catch (e) { UI.toast(e.message); return; }
+    if (skipCutscenes()) { enterGame(res.state, false); return; }
+    // 開始後的過場 → 黑方塊轉場（ESCAPE DUNGEON 標題卡）→ 地圖左上角的水管進場
+    S.cutscene = true;
+    const order = S.selection.slice();
+    $("sel-ui").classList.add("playing");
+    $("sel-skip").hidden = false;
+    try {
+      await Promise.race([Scenes.SelectScene.playCutscene(order), new Promise((r) => { S.skipCutscene = r; })]);
+      $("sel-skip").hidden = true;
+      await Scenes.Transition.cover({ players: order });
+      enterGame(res.state, false, { entry: true });
+      await Scenes.Transition.reveal();
+      S.busy = true;
+      $("hint-bar").hidden = true;                    // 進場中先不顯示「點擊畫面開始」
+      await S.renderer.playPipeEntry();
+    } catch (e) { console.error(e); Scenes.Transition.clear(); }
+    finally {
+      S.cutscene = false; S.skipCutscene = null;
+      S.busy = false;
+      if (S.state && S.renderer) { S.renderer.render(S.state, { snap: true }); renderAll(S.state); }
+    }
   }
 
   // ------------------------------------------------------------ 進入遊戲
-  function enterGame(state, resumed) {
+  function enterGame(state, resumed, opts) {
     S.state = state;
     S.busy = false; S.animating = false;
     if (!S.cam) S.cam = new Camera($("stage"), $("world"));
@@ -129,6 +136,7 @@
     $("victory").hidden = true;
     show("game");
     S.renderer.render(state, { snap: true });
+    if (opts && opts.entry) document.querySelectorAll("#board .piece").forEach((d) => d.classList.add("offstage"));   // 等水管把大家送進來
     renderAll(state);
     S.cam.snap();
   }
@@ -167,19 +175,25 @@
   // ------------------------------------------------------------ 骰子（頭上，螢幕層）
   function setDiceFace(v, label) {
     const d = $("dice-ui");
-    d.innerHTML = "";
     const numeric = label !== undefined && label !== null;
     d.classList.toggle("numeric", numeric);
     if (numeric) {
-      const n = document.createElement("span");
+      let n = d.querySelector(".num");
+      if (!n || d.querySelector(".pip")) { d.innerHTML = ""; n = document.createElement("span"); d.appendChild(n); }
       n.className = "num " + (label === "?" ? "unk" : (label < 0 ? "neg" : "pos"));
       n.textContent = String(label);
-      d.appendChild(n);
       d.dataset.value = String(label);
       return;
     }
+    // 原地更新點點，不重建 DOM（V1.6.1 前每 65ms 重建一次，按下滑鼠的那顆點點被移除時，瀏覽器會吞掉 click）
+    let pips = d.querySelectorAll(".pip");
+    if (pips.length !== 9) {
+      d.innerHTML = "";
+      for (let i = 0; i < 9; i++) { const p = document.createElement("i"); p.className = "pip"; d.appendChild(p); }
+      pips = d.querySelectorAll(".pip");
+    }
     const on = v ? PIPS[v] : [];
-    for (let i = 0; i < 9; i++) { const p = document.createElement("i"); p.className = "pip" + (on.includes(i) ? " on" : ""); d.appendChild(p); }
+    pips.forEach((p, i) => p.classList.toggle("on", on.includes(i)));
     d.dataset.value = v || "";
   }
   const luckyNow = () => { const st = S.state; return st && st.phase === "await_roll" && curPlayer(st).next_roll_modifier; };
@@ -292,17 +306,46 @@
     log.scrollTop = log.scrollHeight;
   }
 
+  /** 結局：剛剛贏的那一下播完整動畫；重新整理回來或略過動畫時直接顯示雲上的慶祝畫面。 */
   function showVictory(state) {
+    if (S.endingFor === state.game_id) return;
+    S.endingFor = state.game_id;
+    const full = S.freshWin && !skipCutscenes();
+    S.freshWin = false;
+    playEnding(state, full);
+  }
+  function fillVictoryCard(state) {
     const w = state.players[state.winner];
-    $("victory-castle").innerHTML = "";
-    $("victory-castle").appendChild(Sprites.img("tiles", "castle"));
     const box = $("victory-winner");
     box.innerHTML = "";
     box.appendChild(Sprites.img("characters", w.character));
-    box.append(`${playerLabel(w)} 抵達終點城堡！`);
+    box.append(`${playerLabel(w)} 逃出地宮！`);
     $("victory-title").textContent = "🏆 勝利！";
-    $("victory-sub").textContent = `在第 ${state.round} 回合完成逃離。`;
-    $("victory").hidden = false;
+    $("victory-sub").textContent = `在第 ${state.round} 回合爬上終點藤蔓。`;
+  }
+  async function playEnding(state, full) {
+    const w = state.players[state.winner];
+    fillVictoryCard(state);
+    $("victory").hidden = true;
+    S.inEnding = true;
+    try {
+      if (full) {
+        S.busy = true;
+        renderOverlays();
+        await S.renderer.playEnding(state);
+        await Scenes.Transition.cover({});
+      }
+      if (!S.inEnding) return;
+      show("ending");
+      Scenes.EndingScene.open(w.character, charColor(w.character));
+      if (full) {
+        await Scenes.Transition.reveal();
+        await Scenes.EndingScene.play();
+      } else Scenes.EndingScene.finale();
+      if (!S.inEnding) return;
+      $("victory").hidden = false;
+    } catch (e) { console.error(e); Scenes.Transition.clear(); show("ending"); $("victory").hidden = false; }
+    finally { S.busy = false; }
   }
 
   function syncPreview() {
@@ -328,12 +371,34 @@
     return v;
   }
 
+  /** 移動鈕的箭頭方向：第 1、3 層往右（→），第 2、4 層往左（←）；後退（負步數）則相反。
+   *  以「第一步要走進的那一格」所在層為準（站在 10、20、30 往上爬時看上一層的方向）。 */
+  function moveDirection(st) {
+    const p = curPlayer(st), mv = st.pending ? st.pending.movement : 0;
+    if (!mv) return "right";
+    if (mv > 0 && p.position % 10 === 0 && p.position < 40) return "up";   // 站在梯子格（10、20、30）：第一步是往上爬
+    const sign = mv > 0 ? 1 : -1;
+    const next = Math.max(1, Math.min(40, p.position + sign));
+    const layer = Math.floor((next - 1) / 10) + 1;
+    const right = (layer % 2 === 1) === (sign > 0);
+    return right ? "right" : "left";
+  }
+  function syncMoveArrow(st) {
+    const dir = moveDirection(st);
+    const b = $("btn-move");
+    b.dataset.dir = dir;
+    b.classList.toggle("dir-left", dir === "left");
+    b.classList.toggle("dir-up", dir === "up");
+    b.title = dir === "left" ? "往左移動" : (dir === "up" ? "往上爬梯子" : "往右移動");
+  }
+
   function renderOverlays() {
     const v = visibility();
     S.vis = v;
     $("dice-ui").hidden = !v.dice;
     $("energy-ui").hidden = !v.energy;
     $("actions-ui").hidden = !v.actions;
+    if (v.actions) syncMoveArrow(S.state);
     $("wheel-ui").hidden = !v.wheel;
     if (v.wheel) renderWheel();
     renderPrompt();
@@ -395,7 +460,7 @@
     else if (ui.prompt) text = "";
     else if (st.phase === "await_roll") {
       const me = curPlayer(st);
-      text = ui.dice.mode === "spin" ? "再點一次骰子，讓它慢慢停下來" : (ui.dice.mode === "stopping" ? "" : "點擊頭上的骰子開始擲骰（點空白處可查看全圖）");
+      text = ui.dice.mode === "spin" ? "再點一次（骰子或畫面任何地方），讓它慢慢停下來" : (ui.dice.mode === "stopping" ? "" : "點擊頭上的骰子開始擲骰（點空白處可查看全圖）");
       if (me.held && ui.dice.mode === "idle") text += "；點頭上的道具可使用或丟棄";
       if (st.pull_info && ui.dice.mode === "idle") text += "；腳下的草可以點擊拔起";
     } else if (st.phase === "await_item") text = ui.wheel ? "選擇要使用的道具（點空白處收起輪盤）" : "左邊：使用道具　右邊：直接移動";
@@ -556,7 +621,7 @@
     if (ui.prompt) { closePrompt(); return; }
     if (ui.mode) { cancelMode(); return; }
     if (ui.wheel) { ui.wheel = false; renderOverlays(); syncPreview(); updateHint(); return; }
-    if (["spin", "stopping"].includes(ui.dice.mode)) return;
+    if (["spin", "stopping"].includes(ui.dice.mode)) return;          // 轉動中的停止交給 onSpinPointer（按下滑鼠就停）
     ui.overview = true;                                               // 查看全圖
     renderOverlays(); syncPreview(); applyCamera(); updateHint();
   }
@@ -566,6 +631,26 @@
     if (st.phase === "turn_end") { await act("api/end_turn"); return; }
     S.ui.turnReady = true;
     renderAll(S.state);
+  }
+
+  // ------------------------------------------------------------ 骰子轉動中：按下畫面任何位置（含骰子本身）就停
+  function spinStoppable() {
+    const st = S.state;
+    return st && $("screen-game").classList.contains("active") && st.phase === "await_roll" && S.ui.turnReady
+      && S.ui.dice.mode === "spin" && !S.busy && !S.animating && $("modal").hidden;
+  }
+  function onSpinPointer(e) {
+    if (!spinStoppable()) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target.closest && e.target.closest("#menu-bar, #info-panel, #modal, #victory")) return;   // 選單按鈕照常運作
+    e.preventDefault(); e.stopPropagation();
+    S.swallowClick = true;                                            // 這次按下產生的 click 不再觸發其他功能
+    act("api/roll", {}, { dice: true });
+  }
+  function onSwallowClick(e) {
+    if (!S.swallowClick) return;
+    S.swallowClick = false;
+    e.preventDefault(); e.stopPropagation();
   }
 
   // ------------------------------------------------------------ 骰子點擊
@@ -617,6 +702,7 @@
         res = await API.post(path, Object.assign({ game_id: before.game_id, version: before.version }, extra || {}));
       }
       S.state = res.state;
+      if (res.state.phase === "game_over" && before.phase !== "game_over") S.freshWin = true;
       if (path === "api/end_turn" || path === "api/restart") S.ui.turnReady = true;
       S.animating = true;
       renderOverlays();
@@ -655,6 +741,13 @@
     try {
       const res = await API.post("api/restart", { game_id: S.state.game_id });
       $("victory").hidden = true;
+      if (S.inEnding || S.endingFor) {                       // 從結局回來：棋盤已經崩塌，重建
+        S.inEnding = false; S.endingFor = null;
+        Scenes.Transition.clear();
+        enterGame(res.state, false);
+        UI.toast("遊戲已重新開始，位置、道具與能量均已恢復初始狀態。", "info");
+        return;
+      }
       resetUi(res.state, false);
       S.state = res.state;
       S.renderer.render(res.state, { snap: true });
@@ -670,6 +763,8 @@
   function toMenu() {
     sessionStorage.removeItem("escape_game_id");
     $("victory").hidden = true;
+    S.inEnding = false; S.endingFor = null; S.freshWin = false;
+    if (window.Scenes) Scenes.Transition.clear();
     if (S.cam) { S.cam.wide(); S.cam.onFrame = null; }
     if (S.renderer) { S.renderer.destroy(); S.renderer = null; }
     S.state = null;
@@ -737,7 +832,8 @@
     $("btn-rules-game").addEventListener("click", (e) => { e.stopPropagation(); UI.showRules(S.cfg); });
     $("btn-count-back").addEventListener("click", () => show("start"));
     $("btn-chars-back").addEventListener("click", () => show("count"));
-    $("btn-chars-undo").addEventListener("click", () => { S.selection.pop(); S.justPicked = null; renderCharScreen(); });
+    $("btn-chars-undo").addEventListener("click", () => { if (S.cutscene) return; S.selection.pop(); renderCharScreen(); });
+    $("sel-skip").addEventListener("click", (e) => { e.stopPropagation(); Scenes.SelectScene.stop(); if (S.skipCutscene) S.skipCutscene(); });
     $("btn-intro").addEventListener("click", playIntro);
     $("intro-skip").addEventListener("click", (e) => { e.stopPropagation(); Intro.skip(); });
     $("screen-intro").addEventListener("click", () => Intro.skip());
@@ -756,6 +852,8 @@
     $("dbg-boost").addEventListener("click", () => act("api/debug/boost"));
     $("dbg-move").addEventListener("click", () => act("api/debug/move", { position: parseInt($("dbg-pos").value, 10) }));
     document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onSpinPointer, true);
+    document.addEventListener("click", onSwallowClick, true);
     document.addEventListener("keydown", (e) => { if (Intro.isPlaying() && ["Enter", " ", "Escape"].includes(e.key)) { e.preventDefault(); Intro.skip(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal").hidden) { if (S.ui.prompt) closePrompt(); else if (S.ui.mode && S.ui.mode.cancelable) cancelMode(); } });
 

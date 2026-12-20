@@ -131,5 +131,25 @@ def suite(page):
     check("點草仍可開啟拔起詢問", C.shown(page, "#prompt-ui"))
 
 
+    # ---------- 5. 超寬螢幕（3440x1440）：骰子開始轉動後鏡頭拉近、骰子會移動；再點原位置／空白處也要能停下 ----------
+    for vw, vh in ((3440, 1440), (1920, 1080)):
+        page.set_viewport_size({"width": vw, "height": vh})
+        g = C.new_game_via_ui(page, 3)
+        C.prep(g, dice=[4])
+        C.reload_state(page)
+        C.wait_idle(page)
+        r0 = page.evaluate("(() => { const r = document.getElementById('dice-ui').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        page.mouse.click(r0[0], r0[1])
+        page.wait_for_function("window.__escape.S.ui.dice.mode === 'spin'", timeout=5000)
+        C.wait_idle(page)
+        r1 = page.evaluate("(() => { const r = document.getElementById('dice-ui').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        moved = ((r1[0] - r0[0]) ** 2 + (r1[1] - r0[1]) ** 2) ** 0.5
+        page.mouse.click(r0[0], r0[1])           # 點「原本骰子的位置」（現在骰子已經移走）
+        page.wait_for_function("window.__escape.S.state.phase !== 'await_roll'", timeout=30000)
+        check(f"{vw}x{vh}：骰子轉動後移動了 {moved:.0f}px；點原位置（已無骰子）仍能停下並擲出 4", g.phase == "await_item" and moved > 20, (moved, g.phase))
+        C.wait_idle(page)
+    page.set_viewport_size({"width": 1920, "height": 1080})
+
+
 if __name__ == "__main__":
     sys.exit(C.run_suite("V1.5 視差／判定框／靜止介面／草叢前置 E2E", suite))

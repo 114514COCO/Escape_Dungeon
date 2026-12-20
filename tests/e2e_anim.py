@@ -104,13 +104,14 @@ def suite(page):
     page.click(".wheel-slot[data-item='swap']", force=True); C.wait_idle(page)
     C.start_sampling(page, """(() => { const L = document.querySelector('.lakitu'); const h = [...document.querySelectorAll('.piece.hung')]; const lr = L ? L.getBoundingClientRect() : null;
       return {lak: !!L, lines: document.querySelectorAll('.rod-line').length, hung: h.length,
-              below: !!(lr && h.length === 2 && h.every(p => p.getBoundingClientRect().top > lr.top)), ys: h.map(p => Math.round(p.getBoundingClientRect().top)) }; })()""", step=40)
+              below: !!(lr && h.length >= 1 && h.every(p => p.getBoundingClientRect().top > lr.top)), ys: h.map(p => Math.round(p.getBoundingClientRect().top)), who: h.map(p => p.dataset.player) }; })()""", step=40)
     page.click(".piece.targetable[data-player='1']", force=True); C.wait_idle(page)
     sam = C.stop_sampling(page)
     check("大風吹：出現球蓋姆", any(s["lak"] for s in sam))
-    check("大風吹：兩條釣線分別吊住兩人", any(s["lines"] == 2 and s["hung"] == 2 for s in sam))
-    check("大風吹：兩人被吊在球蓋姆下方、離開地面", any(s["below"] for s in sam))
-    ys = [s["ys"] for s in sam if s["hung"] == 2]
+    who = {w for s in sam for w in s["who"]}
+    check("大風吹：球蓋姆「分別」吊起兩人（V1.9：一條釣線、一次一人，兩人都被吊過）", max(s["lines"] for s in sam) == 1 and max(s["hung"] for s in sam) == 1 and who == {"0", "1"}, who)
+    check("大風吹：被吊的人在球蓋姆下方、離開地面", any(s["below"] for s in sam))
+    ys = [s["ys"] for s in sam if s["hung"] >= 1]
     check("大風吹：被吊起再放下（高度明顯變化）", ys and (max(max(y) for y in ys) - min(min(y) for y in ys)) > 60)
     check("大風吹：結束後球蓋姆與釣線消失，位置互換", page.locator(".lakitu").count() == 0 and page.locator(".rod-line").count() == 0 and g.players[0]["position"] == 30 and g.players[1]["position"] == 10)
 
