@@ -313,8 +313,8 @@ def suite(page):
 
     # ---------- G. 背景：黑暗城堡內部、懸空方塊 ----------
     g = C.new_game_via_ui(page, 2)
-    cnt = page.evaluate("({pillar: document.querySelectorAll('#castle-bg .bg-pillar').length, torch: document.querySelectorAll('#castle-bg .bg-torch').length, win: document.querySelectorAll('#castle-bg .bg-window').length, chain: document.querySelectorAll('#castle-bg .bg-chain').length, banner: document.querySelectorAll('#castle-bg .bg-banner').length, floor: document.querySelectorAll('#castle-bg .floor').length, wall: document.querySelectorAll('#castle-bg .wall-fill').length})")
-    check("背景為完整的黑暗城堡內部（石牆、石柱、拱窗、火把、鎖鏈、旗幟、地板）", cnt["pillar"] >= 4 and cnt["torch"] >= 4 and cnt["win"] >= 3 and cnt["chain"] >= 2 and cnt["banner"] >= 2 and cnt["floor"] == 1 and cnt["wall"] == 1, cnt)
+    cnt = page.evaluate("({pillar: document.querySelectorAll('#castle-bg .bg-pillar').length, torch: document.querySelectorAll('#castle-bg .bg-torch').length, win: document.querySelectorAll('#castle-bg .bg-grate, #castle-bg .bg-cell, #castle-bg .bg-niche, #castle-bg .bg-relief').length, chain: document.querySelectorAll('#castle-bg .bg-chain').length, banner: document.querySelectorAll('#castle-bg .bg-banner').length, floor: document.querySelectorAll('#castle-bg .floor').length, wall: document.querySelectorAll('#castle-bg .wall-fill').length})")
+    check("背景為完整的黑暗城堡內部（石牆、石柱、排水口／牢房／壁龕／浮雕〔V1.12 取代拱窗〕、火把、鎖鏈、旗幟、地板）", cnt["pillar"] >= 4 and cnt["torch"] >= 4 and cnt["win"] >= 3 and cnt["chain"] >= 2 and cnt["banner"] >= 2 and cnt["floor"] == 1 and cnt["wall"] == 1, cnt)
     fl = page.evaluate("(() => { const c = document.querySelector('.tile.cell'); return [getComputedStyle(c).filter, getComputedStyle(c, '::after').content]; })()")
     check("40 格是懸空的方塊（有陰影與垂下的岩石底部）", "drop-shadow" in fl[0] and fl[1] not in ("none", "normal"), fl)
     check("40 格方塊仍完整（40 個格子、編號 1～40）", page.locator(".tile.cell").count() == 40 and sorted(page.evaluate("[...document.querySelectorAll('.lbl-num')].map(e => +e.textContent)")) == list(range(1, 41)))

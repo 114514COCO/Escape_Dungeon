@@ -72,9 +72,34 @@
       this.apply();
     }
 
+    /** V1.11：鏡頭晃動（與地圖本身的晃動分開）。amp＝畫面高度的百分比；
+     *  env：decay（由大而小）、swell（由小而大再變小）、hold（持續，最後 25% 收掉）；hz：晃動的頻率。 */
+    shake(ms, amp, opts) {
+      opts = opts || {};
+      this.shakes = this.shakes || [];
+      this.shakes.push({ t0: performance.now(), ms: Math.max(1, ms), amp, env: opts.env || "decay", hz: opts.hz || 30 });
+    }
+    shakeOffset() {
+      const now = performance.now();
+      this.shakes = (this.shakes || []).filter((s) => now - s.t0 < s.ms);
+      let a = 0, hz = 30;
+      this.shakes.forEach((s) => {
+        const k = (now - s.t0) / s.ms;
+        const e = s.env === "swell" ? Math.sin(Math.PI * k) : (s.env === "hold" ? Math.min(1, (1 - k) / 0.25) : 1 - k);
+        const v = s.amp * e;
+        if (v > a) { a = v; hz = s.hz; }
+      });
+      this.shakeAmp = a;                                         // 目前的晃動幅度（給測試讀取）
+      if (a <= 0) return { x: 0, y: 0 };
+      if (!this._jit || now >= this._jit.next) this._jit = { x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, next: now + 1000 / hz };
+      const px = a * this.vh / 100;
+      return { x: this._jit.x * px, y: this._jit.y * px * 0.8 };
+    }
+
     apply() {
       const z = Math.exp(this.lz);
-      const tx = this.vw / 2 - this.x * z, ty = this.vh / 2 - this.y * z;
+      const sh = this.shakeOffset();
+      const tx = this.vw / 2 - this.x * z + sh.x, ty = this.vh / 2 - this.y * z + sh.y;
       this.world.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${z.toFixed(4)})`;
       this.zoom = z;
       this.applyParallax(z);

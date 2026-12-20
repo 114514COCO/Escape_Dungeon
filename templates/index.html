@@ -10,48 +10,29 @@
 <body>
 <div id="app">
 
-  <!-- 0. 開場動畫（intro）：鏡頭下潛進地宮、四位冒險家跑進來列隊、標題落下；可點擊跳過 -->
-  <section id="screen-intro" class="screen active" data-screen="intro">
-    <div id="intro-stage" aria-label="開場動畫"></div>
-    <button id="intro-skip" class="btn small" type="button">跳過 ▶</button>
-  </section>
-
-  <!-- 1. 開始畫面 -->
-  <section id="screen-start" class="screen" data-screen="start">
-    <div class="title-scene">
-      <div class="clouds"></div>
-      <div class="title-box">
-        <h1 class="logo">逃離地宮</h1>
-        <p class="logo-sub">ESCAPE THE DUNGEON</p>
-        <p class="tagline">擲骰、攀藤、鑽管道——比誰先抵達遠方的城堡！</p>
-        <div class="title-actions">
-          <button class="btn big" id="btn-start" type="button">開始遊戲</button>
-          <button class="btn" id="btn-rules" type="button">遊戲規則</button>
-          <button class="btn" id="btn-intro" type="button">開場動畫</button>
-        </div>
-      </div>
-      <div class="title-cast" id="title-cast"></div>
-      <div class="title-ground"></div>
+  <!-- 0～3. 連貫場景（V1.10）：開場動畫 → 主畫面 → 選人數 → 選角 → 開始後的過場，都在同一個場景，不切換畫面 -->
+  <section id="screen-world" class="screen active" data-screen="world">
+    <div id="world-stage" class="scene-stage" aria-label="逃離地宮"></div>
+    <div id="world-iris" aria-hidden="true"></div>
+    <div id="world-title" aria-live="polite">
+      <h1 class="logo">逃離地宮</h1>
+      <p class="logo-sub">ESCAPE THE DUNGEON</p>
     </div>
-  </section>
-
-  <!-- 2. 玩家人數選擇 -->
-  <section id="screen-count" class="screen" data-screen="count">
-    <div class="menu-card panel">
-      <h2>選擇玩家人數</h2>
-      <p class="muted">同一台電腦，大家輪流操作（2～4 人）。</p>
-      <div class="count-row" id="count-row"></div>
+    <div id="world-menu" class="world-ui">
+      <div class="title-actions">
+        <button class="btn big" id="btn-start" type="button">開始遊戲</button>
+        <button class="btn" id="btn-rules" type="button">遊戲規則</button>
+        <button class="btn" id="btn-intro" type="button">開場動畫</button>
+      </div>
+    </div>
+    <div id="world-count" class="world-ui">
+      <div class="world-sign"><b>選擇玩家人數</b><small>點角色頭上的？方塊（同一台電腦輪流操作）</small></div>
       <div class="menu-actions"><button class="btn small" id="btn-count-back" type="button">← 返回</button></div>
     </div>
-  </section>
-
-  <!-- 3. 角色選擇：晴天地面上的水管，四位角色排在空中；選走的角色會消失 -->
-  <section id="screen-chars" class="screen" data-screen="chars">
-    <div id="sel-stage" class="scene-stage" aria-label="選角場景"></div>
-    <div class="sel-ui" id="sel-ui">
+    <div class="sel-ui world-ui" id="sel-ui">
       <div class="select-head">
         <h2 id="select-title">選擇角色</h2>
-        <p id="select-sub">點選空中的角色。選走的角色會消失；角色只是棋子，不影響規則。</p>
+        <p id="select-sub">點選角色。選到的人會掛上 P 牌往前站一步；角色只是棋子，不影響規則。</p>
         <div class="select-slots" id="select-slots"></div>
       </div>
       <div class="menu-actions select-actions">
@@ -60,6 +41,7 @@
         <button class="btn big" id="btn-begin" type="button" disabled>開始冒險！</button>
       </div>
     </div>
+    <button id="intro-skip" class="btn small scene-skip" type="button" hidden>跳過 ▶</button>
     <button id="sel-skip" class="btn small scene-skip" type="button" hidden>跳過 ▶</button>
   </section>
 
@@ -166,8 +148,8 @@
 <script src="{{ url_for('static', filename='js/camera.js') }}"></script>
 <script src="{{ url_for('static', filename='js/board_renderer_2d.js') }}"></script>
 <script src="{{ url_for('static', filename='js/ui.js') }}"></script>
-<script src="{{ url_for('static', filename='js/intro.js') }}"></script>
 <script src="{{ url_for('static', filename='js/scenes.js') }}"></script>
+<script src="{{ url_for('static', filename='js/world.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

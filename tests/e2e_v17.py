@@ -30,9 +30,9 @@ def texts_seen(samples, key="bubbles"):
 
 SCENE_SAMPLE = """(() => ({
   bubbles: [...document.querySelectorAll('.sbubble, #board .bubble')].map(b => b.textContent),
-  team: document.querySelectorAll('.actor.team').length,
-  world: (() => { const w = document.querySelector('#sel-stage .sworld'); if (!w) return null; const m = getComputedStyle(w).transform; return m === 'none' ? 0 : parseFloat(m.split(',')[4]); })(),
-  block: document.querySelectorAll('.sblock').length,
+  team: document.querySelectorAll('#world-stage .wactor .wbadge').length,
+  world: window.World && World.station() === 'start' ? World.info().cam.x : null,
+  block: document.querySelectorAll('.wbonk.shown').length,
   tr: !document.getElementById('transition').hidden,
   card: [...document.querySelectorAll('#transition-card .pixel-text')].map(c => c.dataset.text),
   lives: [...document.querySelectorAll('#transition-card .tr-life')].map(l => l.dataset.char),
@@ -47,11 +47,8 @@ def run_cutscene(page, order, shot_prefix=None):
     skip_on(page, False)
     page.evaluate("sessionStorage.clear()")            # 不要接續上一局
     page.goto(C.URL)
-    page.click("#btn-start"); page.click(f"[data-count='{len(order)}']")
-    page.wait_for_timeout(300)
-    for c in order:
-        page.click(f".sel-char[data-char='{c}']", force=True)
-    page.wait_for_function(f"document.querySelectorAll('.sel-char.taken').length >= {len(order)}", timeout=5000)
+    C.open_select(page, len(order))
+    C.pick(page, order)
     C.start_sampling(page, SCENE_SAMPLE, step=80)
     page.click("#btn-begin")
     if shot_prefix:
@@ -139,9 +136,9 @@ def suite(page):
     # ================= 5. 選角過場（3 人） =================
     S = run_cutscene(page, ["pink", "red", "yellow"], "v17_cut3")
     seen = texts_seen(S)
-    check("過場：選好的三位依序從水管冒出來（場景中出現 3 位隊員）", max(s["team"] for s in S) == 3)
+    check("過場（V1.10 連貫世界）：選好的三位掛著 P1～P3 牌子排隊出發", max(s["team"] for s in S) == 3)
     xs = [s["world"] for s in S if s["world"] is not None]
-    check("過場：鏡頭拉到右邊的浮空金幣平台再拉回來", xs and min(xs) < xs[0] - 1200 and xs[-1] > min(xs) + 300, (xs[:1], min(xs) if xs else None))
+    check("過場：鏡頭拉到右邊的浮空金幣平台再拉回來", xs and max(xs) > xs[0] + 700 and xs[-1] < max(xs) - 300, (xs[:1], max(xs) if xs else None))
     check("過場：第一位（公主，隊伍裡有小小礦工）說「搬！蘑菇頭快搬！搬金幣！」", "搬！蘑菇頭快搬！搬金幣！" in seen, seen)
     check("過場：第一位頂到隱形金幣磚塊（磚塊現形）並顯示「（氣笑了）」", any(s["block"] for s in S) and "（氣笑了）" in seen)
     check("過場（3 人）：第二位煞住（好險……），第三位煞不住撞上去", "好險……" in seen and "煞不住啦！" in seen and "呼～" not in seen, seen)
@@ -168,10 +165,8 @@ def suite(page):
     skip_on(page, False)
     page.evaluate("sessionStorage.clear()")
     page.goto(C.URL)
-    page.click("#btn-start"); page.click("[data-count='2']"); page.wait_for_timeout(200)
-    for c in ("red", "pink"):
-        page.click(f".sel-char[data-char='{c}']", force=True)
-    page.wait_for_function("document.querySelectorAll('.sel-char.taken').length >= 2", timeout=5000)
+    C.open_select(page, 2)
+    C.pick(page, ["red", "pink"])
     page.click("#btn-begin"); page.wait_for_timeout(1500)
     check("過場中有「跳過」按鈕", page.locator("#sel-skip").is_visible())
     import time as _t

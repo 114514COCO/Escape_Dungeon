@@ -154,9 +154,45 @@
           add("bg-torch", { left: (x + 16 + dx + 60) + "px", top: y + "px" }, mid);
         });
       });
-      [[300, 40], [760, 40], [-140, 100], [1280, 100]].forEach(([x, y]) => {   // 拱窗與月光（遠景）
-        add("bg-window-beam", { left: (x - 35) + "px", top: (y + 150) + "px" }, far);
-        const w = sp.img("bg", "window", "bg-window"); w.style.left = x + "px"; w.style.top = y + "px"; far.appendChild(w);
+      // V1.12：地宮在地底，沒有窗戶。改成——
+      const rnd = (a, b) => a + Math.random() * (b - a);
+      // (1) 天花板的排水口鐵格柵：漏下一道光（光裡飄著塵埃），偶爾滴下水滴、在地上濺開
+      [264, 724].forEach((x) => {
+        const beam = add("bg-grate-beam", { left: (x - 20) + "px", top: "52px", height: (FLOOR_Y - 52) + "px" }, far);
+        for (let i = 0; i < 14; i++) {
+          const d = el("i", "bg-dust", beam);
+          d.style.left = rnd(18, 82) + "%"; d.style.top = rnd(4, 96) + "%";
+          d.style.animationDuration = rnd(5, 9).toFixed(2) + "s"; d.style.animationDelay = (-rnd(0, 9)).toFixed(2) + "s";
+          if (i % 3 === 0) d.classList.add("big");
+        }
+        const g = sp.img("bg", "grate", "bg-grate"); g.style.left = x + "px"; g.style.top = "-14px"; far.appendChild(g);
+        for (let i = 0; i < 3; i++) {
+          const dx = x + rnd(40, 150), dur = rnd(2.6, 4.2), delay = -rnd(0, 4);
+          const drop = add("bg-drip", { left: dx + "px", top: "56px" }, far);
+          drop.style.setProperty("--fall", (FLOOR_Y - 60) + "px");
+          drop.style.animationDuration = dur.toFixed(2) + "s"; drop.style.animationDelay = delay.toFixed(2) + "s";
+          const sp2 = add("bg-splash", { left: dx + "px", top: (FLOOR_Y - 4) + "px" }, far);
+          sp2.style.animationDuration = dur.toFixed(2) + "s"; sp2.style.animationDelay = delay.toFixed(2) + "s";
+        }
+      });
+      // (6) 兩側牆上：遠古的石刻浮雕（右邊那塊左右相反）
+      [[-185, 95, 1], [1255, 95, -1]].forEach(([x, y, f]) => {
+        const rel = sp.img("bg", "relief", "bg-relief"); rel.style.left = x + "px"; rel.style.top = y + "px"; rel.style.transform = `scaleX(${f})`; far.appendChild(rel);
+      });
+      // (2) 兩側的牢房：鐵柵欄後一片漆黑，偶爾浮現一雙發光的眼睛又消失
+      [[-150, 0], [1270, 1]].forEach(([x, i]) => {
+        const cell = add("bg-cell", { left: x + "px", top: (FLOOR_Y - 192) + "px" }, far);
+        cell.appendChild(sp.img("bg", "cell"));
+        const eyes = sp.img("bg", "eyes", "bg-eyes");
+        eyes.style.animationDuration = rnd(8, 12).toFixed(2) + "s"; eyes.style.animationDelay = (-rnd(0, 8) - i * 3).toFixed(2) + "s";
+        cell.appendChild(eyes);
+      });
+      // (5) 牢房上方：墓穴壁龕，骷髏頭旁邊點著一根蠟燭
+      [-140, 1280].forEach((x) => {
+        const n = add("bg-niche", { left: x + "px", top: "250px" }, far);
+        n.appendChild(sp.img("bg", "niche"));
+        const cd = el("div", "bg-candle", n);
+        cd.style.animationDelay = (-rnd(0, 0.5)).toFixed(2) + "s";
       });
       [180, 620, 1010].forEach((x, i) => add("bg-chain", { left: x + "px", top: "-500px", height: (480 + i * 70) + "px" }, far));
       [[10, -130], [1120, -140], [520, -150]].forEach(([x, y]) => {       // 旗幟（遠景）
@@ -192,6 +228,7 @@
       // 內壁／開口畫在角色後面（links 層），外壁畫在角色前面（pipesFront 層）；
       // 管子中段平時在角色後面，只有在有人掉進去時才在前面複製一份蓋住角色。
       this.pipesFront = el("div", "pipes-front", this.root);
+      this.pipesActive = el("div", "pipes-active", this.root);           // V1.11：正在被使用的管道口（蓋住掉進去的角色）
       this.pipeBodyFront = {};
       L.pipes.forEach((p) => {
         const x = cx(p.from), yIn = ry(p.from) + 8.0, yOut = ry(p.to) - 1.6;
@@ -248,6 +285,8 @@
       d.dataset.player = p.id;
       const sp = el("div", "sprite", d);
       sp.appendChild(this.sprites.img("characters", p.character));
+      const dz = el("div", "dizzy", d);                       // 暈眩：三顆星星沿橢圓軌道繞圈（無陰影）
+      for (let i = 0; i < 3; i++) { const st = el("i", "", dz); st.textContent = "★"; st.style.animationDelay = (-i * 0.3) + "s"; }
       const tag = el("div", "tag", d);
       tag.textContent = "P" + (p.id + 1);
       tag.style.background = this.colors[p.character] || "#555";
@@ -573,9 +612,45 @@
         { transform: "translate(-50%,-50%) scale(1.6)", opacity: 0 }], { duration: 650 }).onfinish = () => s.remove();
     }
 
+    /** V1.11：鏡頭晃動（amp＝畫面高度 %）。地圖本身的晃動用 shake()／quake。 */
+    camShake(ms, amp, opts) { if (this.camera && this.camera.shake) this.camera.shake(ms, amp, opts); }
+
+    /** V1.11：碎屑。sky：從天上掉下來的碎石；tiles：從地圖方塊上剝落的碎塊。都掉到地板上後淡出。 */
+    fxDebris(opts) {
+      opts = opts || {};
+      const FLOOR = (this.geo && this.geo.groundFeet) || 75.6;
+      const make = (x, y, colors, sz) => {
+        const b = el("div", "fx-debris", this.fx);
+        b.style.left = cq(x); b.style.top = cq(y);
+        b.style.width = cq(sz); b.style.height = cq(sz * (0.7 + Math.random() * 0.5));
+        b.style.background = colors[Math.floor(Math.random() * colors.length)];
+        const dist = FLOOR - y - Math.random() * 1.5, dx = (Math.random() - 0.5) * 6, rot = (Math.random() - 0.5) * 720;
+        const t = Math.sqrt(2 * Math.max(1, dist) / 90) * 1000;
+        b.animate([{ transform: "translate(-50%, -50%) rotate(0deg)", opacity: 1 },
+          { transform: `translate(calc(-50% + ${dx}cqw), calc(-50% + ${dist}cqw)) rotate(${rot}deg)`, opacity: 1, offset: 0.82 },
+          { transform: `translate(calc(-50% + ${dx}cqw), calc(-50% + ${dist}cqw)) rotate(${rot}deg)`, opacity: 0 }],
+          { duration: t / 0.82 + 500, delay: Math.random() * (opts.spread || 700), easing: "cubic-bezier(.5,0,1,1)", fill: "both" }).onfinish = () => b.remove();
+      };
+      for (let i = 0; i < (opts.sky || 0); i++) make(Math.random() * 100, -6 - Math.random() * 10, ["#8a8aa0", "#6a6a82", "#a8a0b8", "#5a4a3a"], 0.6 + Math.random() * 1.1);
+      const cells = Object.keys(this.cellCoord || {});
+      for (let i = 0; i < (opts.tiles || 0) && cells.length; i++) {
+        const c = this.cellCoord[cells[Math.floor(Math.random() * cells.length)]];
+        make(c.col * 10 + 1 + Math.random() * 8, c.row * 10 + 9.4, ["#a8501a", "#d07a2a", "#7a3a14", "#8a8aa0"], 0.5 + Math.random() * 0.8);
+      }
+    }
+
+    /** V1.11：地圖＋鏡頭一起晃，並掉下碎屑（進場落地、勝利者爬出時）。 */
+    async quakeWithDebris(ms, amp, debris) {
+      this.root.classList.add("quake");
+      this.camShake(ms, amp, { env: "hold", hz: 26 });
+      this.fxDebris(Object.assign({ spread: ms * 0.7 }, debris || {}));
+      await sleep(ms);
+      this.root.classList.remove("quake");
+    }
+
     shake(kind) {
       const target = kind === "big" ? document.getElementById("app") : this.root;
-      const cls = kind === "big" ? "bigshake" : (kind === "small" ? "shake-small" : "shake");
+      const cls = kind === "big" ? "bigshake" : (kind === "small" ? "shake-small" : (kind === "hard" ? "shake-hard" : "shake"));
       target.classList.remove(cls);
       void target.offsetWidth;
       target.classList.add(cls);
@@ -633,7 +708,9 @@
     async play(steps, ctx) {
       ctx = ctx || {};
       this.actor = ctx.actor;
-      for (const s of steps || []) {
+      const list = steps || [];
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i], next = list[i + 1];
         try {
           if (s.type === "move") await this.playMove(s);
           else if (s.type === "swap") await this.playSwap(s);
@@ -647,7 +724,7 @@
           else if (s.type === "potion") await this.playPotion(s);
           else if (s.type === "radish") await this.playRadish(s);
           else if (s.type === "portal") await this.playPortal(s);
-          else if (s.type === "wake") await this.playWake(s);
+          else if (s.type === "wake") await this.playWake(s, next);
           else if (s.type === "stay_down") await this.playStayDown(s);
           else if (s.type === "door_remove") await this.playDoorRemove(s);
         } catch (e) { /* 動畫失敗不得影響遊戲 */ }
@@ -718,7 +795,20 @@
     }
 
     /** 掉進管道：沉進入口 → 在管子裡看不見，只聽到「咚」、看到火星與輕微震動 → 從出口的下方開口掉出來，摔在地上暈一下，馬上站起來。 */
+    /** V1.11：管道出入口的前景貼圖平時在角色、？方塊、道具的後面；只有角色要掉進這根管道時，
+     *  才把這根管道的出入口外壁（與中段複本）暫時移到角色上方的圖層，結束後放回去。 */
+    liftPipe(from, on) {
+      if (!this.pipesActive) return;
+      if (on) this.pipesFront.querySelectorAll(`[data-pipe="${from}"]`).forEach((e) => this.pipesActive.appendChild(e));
+      else this.pipesActive.querySelectorAll(`[data-pipe="${from}"]`).forEach((e) => this.pipesFront.appendChild(e));
+    }
+
     async playPipe(s, d, ch) {
+      this.liftPipe(s.from, true);
+      try { await this.playPipeInner(s, d, ch); } finally { this.liftPipe(s.from, false); }
+    }
+
+    async playPipeInner(s, d, ch) {
       const pid = s.player;
       const geo = (this.pipeGeo || {})[s.from];
       const A = this.feet(this.cellCoord[s.from]), B = this.feet(this.cellCoord[s.to]);
@@ -754,8 +844,10 @@
       this.shake("small");
       d.classList.add("lying");                                 // 暈眩（頭上轉星星）
       await sleep(560);
-      d.classList.remove("lying");                              // 立刻站起來
-      this.hop(d, 240, 1.4);
+      if (!s.stunned) {                                         // 一般情況：立刻站起來
+        d.classList.remove("lying");
+        this.hop(d, 240, 1.4);
+      }                                                         // 被 POW／大蘿蔔擊倒的人：出來後繼續躺著暈
       this.pos[pid] = Object.assign({}, this.cellCoord[s.to]);
       d.style.transition = "";
       this.layoutPieces();
@@ -959,7 +1051,7 @@
       h.remove();
     }
 
-    async playWake(s) {
+    async playWake(s, next) {
       const d = this.pieces[s.player];
       if (!d) return;
       this.camFollow(s.player);                              // 暈厥玩家的回合：鏡頭鎖定該玩家
@@ -967,6 +1059,8 @@
       d.classList.remove("lying");
       this.hop(d, 320, 2.4);
       await sleep(600);
+      // V1.11：站起來後馬上被動爬藤蔓 → 鏡頭保持同一個特寫連續跟著他爬，不先拉遠再拉近
+      if (next && next.type === "move" && next.player === s.player) { await sleep(150); return; }
       this.camWide();                                        // 接著回到全圖預覽
       await sleep(500);
     }
@@ -1237,7 +1331,8 @@
         d.classList.add("lying");
       })());
       await Promise.all(fall);
-      await sleep(700);
+      // V1.11：落地後一陣地圖＋鏡頭晃動，天上與地圖方塊掉下一些碎屑
+      await this.quakeWithDebris(950, 1.6, { sky: 18, tiles: 14 });
       // 收回水管
       tween(600, (k) => setPipe(MOUTH - (MOUTH + 40) * k), EASE.in).then(() => pipe.remove());
       // 爬起來，走到起點再跳上去
@@ -1311,33 +1406,39 @@
       const alarms = others.map((p) => this.pieces[p.id]).filter(Boolean).map((d) => this.bubble(d, "！", false));
       alarms.forEach((b) => b.el.classList.add("alarm"));
       this.root.classList.add("quake");
+      this.camShake(1400, 1.8, { env: "hold", hz: 28 });                      // V1.11：地圖晃動之外，鏡頭也一起晃
+      this.fxDebris({ sky: 22, tiles: 18, spread: 1000 });                      // 天上與方塊掉下碎屑
       for (let i = 0; i < 6; i++) { this.fxDust(Math.random() * 100, 10 + Math.random() * 60, { n: 4, spread: 3, colors: ["#8a8aa0", "#a8501a"] }); await sleep(230); }
       this.root.classList.remove("quake");
       alarms.forEach((b) => b.remove());
       // 咚咚高速砸下、間隔很短；每一下都震動並噴濺大量粒子
+      const T0 = performance.now();                                             // V1.11：照固定的時間表砸下（不因特效累積延遲）
       for (let i = 0; i < targets.length; i++) {
+        const wait = T0 + i * 190 - performance.now();
+        if (wait > 0) await sleep(wait);
         const cell = targets[i];
         if (this.thwompEls[cell]) { this.thwompEls[cell].remove(); delete this.thwompEls[cell]; }
         const t = this.makeThwomp(cell, win, true);
         t.classList.add("fast");
-        await sleep(130);
+        this.thwompTrail(cell);                                                // V1.11：高速下墜的拖影
+        await sleep(80);
         const c = this.cellCoord[cell], cx = c.col * 10 + 5, cy = c.row * 10 + 8.4;
         this.fxSplash(cx, cy);
         this.fxDust(cx, cy, { n: 34, spread: 11, colors: ["#d0d0e0", "#8a8aa0", "#f0b060", "#a8501a", "#5a5a70"] });
         this.fxDust(cx, cy - 3, { n: 18, spread: 7, colors: ["#ffe08a", "#ffffff", "#f0b060"] });
         this.fxSmoke(cx - 3, cy - 2); this.fxSmoke(cx + 3, cy - 2);
-        this.shake("shake");
-        await sleep(190);
+        this.shake("hard");                                                    // V1.11：地圖震動更快更劇烈
+        this.camShake(300, 2.6, { hz: 45 });                                    //        ＋鏡頭震動
       }
-      // 最後：強烈搖晃鏡頭並閃爍
-      this.shake("big"); this.flash();
+      await sleep(120);
+      // 最後：閃爍
+      this.flash();
       await sleep(200); this.flash();
       for (let i = 0; i < 18; i++) {
         this.fxDust(Math.random() * 100, Math.random() * 70, { n: 10, spread: 7, colors: ["#d0d0e0", "#8a8aa0", "#5a5a70", "#f0b060", "#a8501a"] });
         if (i % 3 === 0) this.fxSmoke(Math.random() * 100, 10 + Math.random() * 60);
       }
       await sleep(450);
-      this.shake("big");
       // 4. 崩塌：每個元素以重力往下掉（下層先垮、上層隨後），落在地上依高度圖堆疊，只輕微傾斜
       const root = this.root, br = root.getBoundingClientRect(), k = br.width / 100;
       Object.values(this.pieces).forEach((d) => { d.style.zIndex = 60; });      // 角色永遠在最上層
@@ -1384,9 +1485,13 @@
         kf.push({ offset: 0.93, transform: `${b0s}translate(${drift * k}px, ${(restY - Math.min(1.2, fall * 0.04)) * k}px) rotate(${rot * 0.9}deg)` });   // 落地小彈跳
         kf.push({ offset: 1, transform: `${b0s}translate(${drift * k}px, ${restY * k}px) rotate(${rot}deg)` });
         const an = p.e.animate(kf, { duration: t / 0.86, delay: Math.max(0, delay), easing: "linear", fill: "forwards" });
+        p.endMs = Math.max(0, delay) + t / 0.86;
         if (big && i % 3 === 0) setTimeout(() => this.fxDust(cx, FLOOR - top, { n: 5, spread: 4, colors: ["#d0d0e0", "#8a8aa0", "#a8501a"] }), Math.max(0, delay) + t);
         return an.finished.catch(() => {});
       });
+      // V1.11：崩塌期間的鏡頭晃動由小而大再變小（長度＝整個崩塌的時間）
+      this.collapseMs = Math.max(1500, ...parts.map((p) => p.endMs || 0));
+      this.camShake(this.collapseMs, 3.4, { env: "swell", hz: 24 });
       // 其餘角色跟著摔到最底下，落在廢墟堆的上面（不會被埋住）
       const survivors = others.map((p, i) => (async () => {
         const d = this.pieces[p.id];
@@ -1425,6 +1530,19 @@
       }
       await sleep(1700);
       bubbles.forEach((b) => b.remove());
+    }
+
+    /** V1.11：咚咚高速下墜的拖影：上方幾個半透明的殘影，很快淡出。 */
+    thwompTrail(cell) {
+      const c = this.cellCoord[cell];
+      if (!c) return;
+      const x = c.col * 10 + 5, y = c.row * 10 + 8.4 - 4.3;
+      for (let i = 1; i <= 4; i++) {
+        const g = el("div", "thwomp-trail", this.fx);
+        g.appendChild(this.sprites.img("tiles", "thwomp"));
+        g.style.left = cq(x); g.style.top = cq(y - i * 4.2);
+        g.animate([{ opacity: 0.55 - i * 0.1 }, { opacity: 0 }], { duration: 160 + i * 40, easing: "ease-out", fill: "forwards" }).onfinish = () => g.remove();
+      }
     }
 
     fxSmoke(x, y) {

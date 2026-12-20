@@ -50,7 +50,8 @@ const Sprites = (() => {
     const map = { "--cell-a": ["tiles", "cell_a"], "--cell-b": ["tiles", "cell_b"], "--cell-start": ["tiles", "cell_start"],
       "--cell-goal": ["tiles", "cell_goal"], "--wall": ["tiles", "wall"], "--brick": ["tiles", "brick"],
       "--pipe-body": ["tiles", "pipe_body"], "--vine-body": ["tiles", "vine_body"],
-      "--floor": ["bg", "floor"], "--pillar": ["bg", "pillar_shaft"], "--torch": ["bg", "torch"], "--chain": ["bg", "chain"] };
+      "--floor": ["bg", "floor"], "--pillar": ["bg", "pillar_shaft"], "--torch": ["bg", "torch"], "--chain": ["bg", "chain"],
+      "--candle": ["bg", "candle"] };
     Object.entries(map).forEach(([k, [g, n]]) => root.setProperty(k, `url("${url(g, n)}")`));
   }
 

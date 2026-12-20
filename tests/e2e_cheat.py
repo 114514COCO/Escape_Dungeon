@@ -81,10 +81,10 @@ def suite(page):
     sam = C.stop_sampling(page)
     check("c：玩家被傳送到第 27 格（引擎與畫面一致）", g.players[0]["position"] == 27 and C.piece_cell(page, 0) == 27)
     check("c：球蓋姆出現、並把角色吊起（hung）", any(x[0] >= 1 for x in sam) and any(x[1] for x in sam), sam[:3])
-    check("c：傳送後仍是擲骰階段，可繼續擲骰", g.phase == "await_roll" and C.shown(page, "#dice-ui"))
+    check("c：傳送算作這回合的行動（V1.10：回合結束、不能再擲骰）", g.phase == "turn_end" and not C.shown(page, "#dice-ui"))
     check("c：動畫結束後球蓋姆已消失", page.locator(".lakitu").count() == 0)
-    C.roll(page)
-    check("c：從第 27 格擲骰前進", g.players[0]["position"] > 27 or g.phase != "await_roll")
+    C.click_blank(page); C.wait_idle(page)
+    check("c：點畫面結束回合 → 輪到下一位", g.current == 1 and g.players[0]["position"] == 27)
 
     # 傳送到咚咚所在格 → 錯誤提示
     g2 = C.new_game_via_ui(page, 3)

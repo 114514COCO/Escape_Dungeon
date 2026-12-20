@@ -76,6 +76,7 @@ class Game:
         self.hidden = {}            # 格子 -> {"type": id, "revealed": bool}
         self.portals = {}           # 傳送門：格子 -> 擁有者（顏色＝擁有者的角色顏色；每人同時一扇、每格一扇）
         self.barriers = {}          # 格子編號 -> 放置者 id
+        self.climb_on_wake = set()  # 倒在藤蔓起點上的玩家：站起來的回合才往上爬
         self.winner = None
         self.log = []
         self._seq = 0
@@ -232,7 +233,17 @@ class Game:
             self._anim.append({"type": "move", "kind": kind, "player": pid, "from": start, "to": target})
 
     def _check_transport(self, player):
+        """踩到管道／藤蔓起點時傳送。倒地／暈厥中（stun > 0）的人（V1.10）：
+        掉進管道照常（出來後繼續躺著）；藤蔓則不會爬，要等到站起來的那個回合才被動往上爬。"""
         pos = player["position"]
+        stunned = player["stun"] > 0
+        if stunned and pos in VINES:
+            if player["held"]:
+                return
+            self.climb_on_wake.add(player["id"])
+            self._emit("vine_wait", f"🌿 {player['name']} 倒在藤蔓下，要等站起來才會往上爬。",
+                       player=player["id"], cell=pos)
+            return
         dest0 = PIPES.get(pos) or VINES.get(pos)
         if dest0 is not None and dest0 in self.barriers and not (pos in VINES and player["held"]):
             self._emit("transport_blocked", f"🚫 第 {dest0} 格的出口被咚咚堵住了，{player['name']} 過不去！",
@@ -244,7 +255,7 @@ class Game:
                        player=player["id"], frm=pos, to=dest)
             player["position"] = dest
             self._anim.append({"type": "move", "kind": "pipe", "player": player["id"],
-                               "from": pos, "to": dest})
+                               "from": pos, "to": dest, "stunned": stunned})
         elif pos in VINES:
             if player["held"]:
                 self._emit("vine_blocked", f"🌿 {player['name']} 頭上舉著東西，沒辦法攀爬藤蔓！",
@@ -659,10 +670,10 @@ class Game:
                        player=pid, target=target["id"])
             self._anim.append({"type": "radish", "player": pid, "target": target["id"],
                                "from": p["position"], "to": target["position"]})
+            target["stun"] = RADISH_STUN_TURNS              # 先暈厥再判斷傳送：暈著的人不會爬藤蔓
             self._move_player(target, -2, kind="knockback")
             self._check_transport(target)
             self._arrive(target)
-            target["stun"] = RADISH_STUN_TURNS
         self._emit("status", f"{p['name']} 使用完隱藏道具，可以繼續擲骰。", player=pid)
         return self._result()                                # 仍在行動階段（PHASE_ROLL）
 
@@ -699,7 +710,7 @@ class Game:
         """隱藏的開發者指令（↑↓↑↓←→←→abab）的選單，僅限輪到自己時（擲骰前）：
           all      所有道具各 +5、能量 +20（行動階段亦可）；
           hidden   自選一種隱藏道具，直接舉在頭上（取代原本舉著的）；
-          teleport 傳送到指定的格子（1～39，不可是咚咚所在格），由球蓋姆吊過去；到達後仍可擲骰。"""
+          teleport 傳送到指定的格子（1～39，不可是咚咚所在格），由球蓋姆吊過去；算作這回合的行動（之後不能再擲骰）。"""
         mode = "all" if mode is None else mode
         if mode not in ("all", "hidden", "teleport"):
             raise GameError("bad_cheat", "未知的作弊選項。")
@@ -730,6 +741,7 @@ class Game:
                 self._anim.append({"type": "lakitu_carry", "player": p["id"], "from": frm, "to": cell})
             self._pickup(p)
             self._arrive(p)
+            self._conclude_turn(p, 0)                        # V1.10：被球蓋姆吊過去就算這回合的行動
         return self._result()
 
     # ------------------------------------------------------------------
@@ -759,6 +771,12 @@ class Game:
                 self._emit("stun_skip", f"💫 {pl['name']} 倒地／暈厥中，這回合無法行動"
                            + ("，還要再休息一回合。" if left else "，已重新站起來。"), player=pl["id"])
                 self._anim.append({"type": "wake" if not left else "stay_down", "player": pl["id"]})
+                if not left and pl["id"] in self.climb_on_wake:     # 站起來的這個回合被動往上爬（這回合仍無法行動）
+                    self.climb_on_wake.discard(pl["id"])
+                    if pl["position"] in VINES:
+                        self._check_transport(pl)
+                        self._pickup(pl)
+                        self._arrive(pl)
                 continue
             break
         self._emit("turn", f"輪到 {self.player['name']}。", player=self.current)

@@ -928,36 +928,288 @@ def pillar_cap(base=False):
 
 
 def arch_window():
-    im = Img(40, 64)
-    FR = ("#5a5490", "#3a3566", "#1d1940")
-    im.rect(0, 20, 40, 64, FR)
-    im.ellipse(20, 22, 20, 20, FR)
-    glow = ("#d8ecff", "#7aa8e0", "#3a5a98")
-    im.rect(6, 22, 34, 60, glow, edge=DARK, bevel=False)
-    im.ellipse(20, 24, 14, 16, glow, edge=DARK)
-    for x in range(6, 34):
-        for y in range(8, 60):
-            if im.p[y][x] and im.p[y][x] != DARK:
-                t = (y - 8) / 52
-                im.p[y][x] = mix("#cfe6ff", "#4a6aa8", t)
-    im.rect(19, 8, 21, 60, "#1d1940", edge=None)
-    im.rect(6, 36, 34, 38, "#1d1940", edge=None)
+    """V1.11 重繪：50x80 的哥德式拱窗。石塊拼成的拱圈與窗台、鉛條分隔的彩繪玻璃、
+    由上往下漸暗的月光、窗外一彎月亮與兩顆星、玻璃上的反光。"""
+    W, H = 50, 80
+    im = Img(W, H)
+    cx, top, spring, bottom = 25, 4, 26, 70          # 拱頂、起拱線、窗台
+    R_out, R_in = 23, 15
+
+    def in_arch(x, y, r):
+        if y >= spring:
+            return abs(x + .5 - cx) <= r
+        return ((x + .5 - cx) ** 2 + ((y + .5 - spring) * 1.0) ** 2) <= r * r and y >= spring - r - 1
+    # 外圈石塊（拱圈＋側牆），每一塊有亮面、暗面與縫
+    stone = ["#2a2648", "#3e3868", "#56508a", "#7470aa", "#9a96c8"]
+    for y in range(0, bottom):
+        for x in range(W):
+            if in_arch(x, y, R_out) and not in_arch(x, y, R_in):
+                if y < spring:                              # 拱圈：依角度切成楔形石
+                    ang = math.atan2(spring - y - .5, x + .5 - cx)
+                    seg = int((ang / math.pi) * 9)
+                    edge_a = abs((ang / math.pi) * 9 - round((ang / math.pi) * 9)) < .09
+                    d = ((x + .5 - cx) ** 2 + (y + .5 - spring) ** 2) ** .5
+                    t = .62 - .5 * ((d - R_in) / (R_out - R_in)) + (.12 if seg % 2 else 0) - .25 * ((x + .5 - cx) / R_out)
+                    im.put(x, y, "#1a1636" if edge_a else _dither(stone, max(0, min(1, t)), x, y))
+                else:                                       # 側牆：一排排錯開的石磚
+                    row = (y - spring) // 6
+                    off = 3 if row % 2 else 0
+                    seam = (y - spring) % 6 == 5 or (x + off) % 8 == 0
+                    t = .55 - .35 * ((x + .5 - cx) / R_out) - .25 * (((y - spring) % 6) / 6)
+                    im.put(x, y, "#1a1636" if seam else _dither(stone, max(0, min(1, t)), x, y))
+    # 玻璃：月光由上往下漸暗，鉛條分成菱形格
+    for y in range(0, bottom):
+        for x in range(W):
+            if in_arch(x, y, R_in):
+                t = (y - (spring - R_in)) / (bottom - (spring - R_in))
+                c = mix("#e8f4ff", "#5a78b8", min(1, t * 1.1))
+                if (x + y) % 9 == 0 or (x - y) % 9 == 0:
+                    c = "#2a2a4e"                           # 鉛條
+                im.put(x, y, c)
+    # 窗外的月亮與星星（在玻璃上方）
+    for y in range(H):
+        for x in range(W):
+            d1 = ((x + .5 - 31) ** 2 + (y + .5 - 18) ** 2) ** .5
+            d2 = ((x + .5 - 33.5) ** 2 + (y + .5 - 16.5) ** 2) ** .5
+            if d1 <= 5 and d2 > 4.2 and in_arch(x, y, R_in - 1):
+                im.put(x, y, "#fff8d8" if d1 < 4 else "#f0d890")
+    for (sx, sy) in [(18, 16), (21, 24)]:
+        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]:
+            if in_arch(sx + dx, sy + dy, R_in - 1):
+                im.put(sx + dx, sy + dy, "#ffffff" if (dx, dy) == (0, 0) else "#c8dcff")
+    # 中央豎框與橫框（石造）
+    for y in range(spring - R_in, bottom):
+        for x in (24, 25):
+            if in_arch(x, y, R_in):
+                im.put(x, y, "#3e3868" if x == 25 else "#7470aa")
+    for x in range(cx - R_in, cx + R_in + 1):
+        for y in (44, 45):
+            if in_arch(x, y, R_in):
+                im.put(x, y, "#7470aa" if y == 44 else "#3e3868")
+    # 玻璃反光（左上斜線）
+    for k in range(10):
+        for (x, y) in [(14 + k, 50 - k * 2), (15 + k, 50 - k * 2)]:
+            if in_arch(x, y, R_in) and im.p[y][x] != "#2a2a4e":
+                im.p[y][x] = mix(im.p[y][x], "#ffffff", .45)
+    # 窗台（突出的石板）
+    im.rect(1, bottom, W - 1, bottom + 5, ("#9a96c8", "#56508a", "#2a2648"))
+    im.rect(4, bottom + 5, W - 4, bottom + 9, ("#56508a", "#3e3868", "#1a1636"))
+    # 拱心石
+    im.poly([(cx - 4, 1), (cx + 4, 1), (cx + 3, 9), (cx - 3, 9)], ("#b4b0dc", "#7470aa", "#3e3868"))
+    im.outline("#120e24")
+    return im
+
+
+def ceiling_grate():
+    """V1.12：天花板上的排水口鐵格柵（64x24）：石框、鏽鐵條、縫隙透出地面的光、青苔與水漬。"""
+    im = Img(64, 24)
+    im.rect(0, 0, 64, 24, ("#7470aa", "#56508a", "#2a2648"))                 # 石框
+    for x in range(0, 64, 9):
+        for y in range(0, 24):
+            if y in (0, 23) or (x + y * 3) % 17 == 0:
+                im.put(x, y, "#3e3868")
+    im.rect(6, 5, 58, 19, ("#fffbe0", "#e8f0d0", "#b8d0b0"), edge="#1a1636", bevel=False)   # 縫隙透出的光
+    for bx in range(10, 58, 6):                                                 # 鏽鐵條
+        im.rect(bx, 5, bx + 3, 19, ("#a07a5a", "#6a4a36", "#3a2418"), edge=None)
+        im.put(bx + 1, 8, "#c88a4a"); im.put(bx + 2, 14, "#c88a4a")
+    im.rect(6, 11, 58, 13, ("#a07a5a", "#6a4a36", "#3a2418"), edge=None)
+    for (mx, my) in [(2, 20), (3, 21), (4, 21), (60, 2), (61, 3), (59, 21), (60, 21)]:
+        im.put(mx, my, "#4a8a3a")                                               # 青苔
+    for y in range(19, 24):
+        im.put(31, y, "#5a7aa8"); im.put(44, y, "#5a7aa8")                      # 水漬
+    im.outline("#120e24")
+    return im
+
+
+def prison_cell():
+    """V1.12：牆上的牢房（48x64）：石砌拱門、裡面一片漆黑、生鏽的鐵柵欄與橫條、門鎖。"""
+    im = Img(48, 64)
+    stone = ("#7470aa", "#56508a", "#2a2648")
+    im.rect(0, 10, 48, 64, stone)
+    im.ellipse(24, 14, 24, 14, stone)
+    for y in range(12, 64, 7):                                                  # 石磚縫
+        for x in range(0, 48):
+            if y < 63:
+                im.put(x, y, "#3e3868") if (x < 5 or x > 42) else None
+    for y in range(0, 64):                                                      # 漆黑的牢房內部（上方有一點點微光）
+        for x in range(6, 42):
+            inside = (y >= 16) or (((x + .5 - 24) / 18) ** 2 + ((y + .5 - 16) / 12) ** 2 <= 1)
+            if inside and y >= 4:
+                im.put(x, y, mix("#2a2240", "#05030a", min(1, (y - 4) / 22)))
+    for bx in range(9, 41, 5):                                                  # 鐵柵欄
+        for y in range(5 if 14 <= bx <= 34 else 9, 64):
+            if ((bx + .5 - 24) / 18) ** 2 + ((y + .5 - 16) / 12) ** 2 <= 1 or y >= 16:
+                im.put(bx, y, "#8a8aa0"); im.put(bx + 1, y, "#4a4a5c")
+    for yy in (24, 46):                                                         # 橫條
+        for x in range(6, 42):
+            im.put(x, yy, "#9a9ab0"); im.put(x, yy + 1, "#4a4a5c")
+    im.rect(33, 32, 39, 38, ("#e0b050", "#a87a2a", "#5a3a10"))                  # 門鎖
+    im.put(36, 35, "#1a0a00")
+    for x in range(36, 42):                                                      # 生鏽痕跡
+        im.put(x - 26, 26, "#a0603a")
+    im.outline("#120e24")
+    return im
+
+
+def glow_eyes():
+    """V1.12：牢房深處的一雙發光眼睛（20x8），貓一樣的細長瞳孔。"""
+    im = Img(20, 8)
+    for cx in (4.5, 15.5):
+        im.ellipse(cx, 4, 3.6, 2.8, ("#fff6a0", "#ffd23a", "#d08a10"), edge="#5a3000")
+        for y in range(2, 7):
+            im.put(int(cx), y, "#2a1000")
+        im.put(int(cx) - 1, 3, "#ffffff")
+    return im
+
+
+def tomb_niche():
+    """V1.12：墓穴壁龕（44x40）：凹進牆裡的拱形小龕，裡面放著骷髏頭與骨頭（蠟燭另外疊上去做動畫）。"""
+    im = Img(44, 40)
+    stone = ("#7470aa", "#56508a", "#2a2648")
+    im.rect(0, 12, 44, 40, stone)
+    im.ellipse(22, 14, 22, 14, stone)
+    for y in range(4, 36):                                                      # 凹進去的陰影
+        for x in range(5, 39):
+            if y >= 14 or ((x + .5 - 22) / 17) ** 2 + ((y + .5 - 14) / 10) ** 2 <= 1:
+                im.put(x, y, mix("#1e1a36", "#0c0a18", (y - 4) / 32))
+    im.rect(2, 34, 42, 40, ("#9a96c8", "#56508a", "#2a2648"))                   # 龕的底板
+    bone = ("#ffffff", "#e6dfcf", "#a8a090")
+    im.ellipse(14, 26, 6, 5.4, bone, edge="#2a1a10")                            # 骷髏頭（側放）
+    im.rect(10, 29, 18, 34, bone, edge="#2a1a10")
+    for (ex, ey) in [(11, 25), (12, 25), (11, 26), (12, 26), (15, 25), (16, 25), (15, 26), (16, 26)]:
+        im.put(ex, ey, "#1a0a08")
+    for tx in (11, 13, 15, 17):
+        im.put(tx, 31, "#2a1a10")
+    im.poly([(20, 32), (36, 30), (36, 32), (20, 34)], bone, edge="#2a1a10")      # 骨頭
+    im.ellipse(20, 33, 1.6, 1.8, bone, edge="#2a1a10"); im.ellipse(36, 31, 1.6, 1.8, bone, edge="#2a1a10")
+    im.outline("#120e24")
+    return im
+
+
+def candle_sheet():
+    """V1.12：蠟燭燃燒，4 幀（每格 10x26）：白蠟、流下的蠟淚、燭芯、搖曳的火焰。"""
+    FW, FH = 10, 26
+    im = Img(FW * 4, FH)
+    for f, (sway, dh) in enumerate([(0, 0), (.6, -1), (-.3, .5), (-.6, -.5)]):
+        ox = f * FW
+        im.rect(ox + 3, 13, ox + 8, 26, ("#fffaf0", "#ece2cc", "#b8a888"))
+        im.put(ox + 3, 15, "#fffaf0"); im.put(ox + 3, 16, "#fffaf0"); im.put(ox + 7, 18, "#ece2cc")   # 蠟淚
+        im.put(ox + 5, 12, "#2a1a10"); im.put(ox + 5, 11, "#2a1a10")                                 # 燭芯
+        fx = ox + 5.5 + sway
+        im.ellipse(fx, 7 + dh * .5, 2.4, 4.4 + dh * .3, ("#ff8a2a", "#e8561c", "#a82410"), edge=None)
+        im.ellipse(fx - sway * .3, 8, 1.3, 2.6, ("#fff6c0", "#ffe27a", "#ffb030"), edge=None)
+        im.put(int(fx + sway * 1.5), int(2 + dh), "#ff8a2a")
     im.outline()
     return im
 
 
+def stone_relief():
+    """V1.12：遠古石刻浮雕（96x48，原創圖案）：四個小人往右逃、後面一顆有臉的大石頭追著滾，上方太陽與箭頭符號。"""
+    im = Img(96, 48)
+    im.rect(0, 0, 96, 48, ("#8a86b8", "#66609a", "#3a3466"))
+    im.rect(3, 3, 93, 45, ("#5a5490", "#6a64a0", "#8a86b8"), bevel=True)       # 凹陷的刻面（光從左上來，亮暗反過來）
+    carve, hi = "#2a2650", "#a8a4d4"
+    def line(pts, c=carve):
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            n = int(max(abs(x1 - x0), abs(y1 - y0))) + 1
+            for k in range(n):
+                t = k / max(1, n - 1)
+                x, y = round(x0 + (x1 - x0) * t), round(y0 + (y1 - y0) * t)
+                im.put(x, y, c); im.put(x + 1, y + 1, hi)
+    # 追著滾的大石頭（有一張生氣的臉）
+    for a in range(0, 360, 8):
+        r = math.radians(a)
+        im.put(round(18 + 10 * math.cos(r)), round(30 + 10 * math.sin(r)), carve)
+    line([(13, 27), (16, 29)]); line([(23, 27), (20, 29)]); line([(14, 34), (22, 34)])
+    line([(4, 40), (8, 40)]); line([(4, 36), (7, 36)])                              # 速度線
+    # 四個小人（不同的帽子：尖帽、圓帽、皇冠、蘑菇頭）
+    for i, hat in enumerate(["cap", "round", "crown", "mush"]):
+        x = 38 + i * 13
+        for a in range(0, 360, 30):
+            r = math.radians(a)
+            im.put(round(x + 2.6 * math.cos(r)), round(22 + 2.6 * math.sin(r)), carve)
+        line([(x, 25), (x - 1, 32)]); line([(x - 1, 32), (x - 4, 38)]); line([(x - 1, 32), (x + 3, 38)])
+        line([(x - 1, 27), (x + 4, 25)]); line([(x - 1, 27), (x - 5, 29)])
+        if hat == "cap": line([(x - 3, 19), (x + 4, 19)]); line([(x + 4, 19), (x + 6, 20)])
+        elif hat == "round": line([(x - 3, 19), (x, 17), (x + 3, 19)])
+        elif hat == "crown": line([(x - 2, 19), (x - 2, 17), (x, 18), (x + 2, 17), (x + 2, 19)])
+        else: line([(x - 4, 20), (x - 2, 17), (x + 2, 17), (x + 4, 20)])
+    line([(84, 30), (90, 30)]); line([(88, 27), (90, 30), (88, 33)])               # 箭頭（出口）
+    for a in range(0, 360, 45):                                                     # 太陽符號
+        r = math.radians(a)
+        line([(round(30 + 3 * math.cos(r)), round(10 + 3 * math.sin(r))), (round(30 + 6 * math.cos(r)), round(10 + 6 * math.sin(r)))])
+    for (cx_, cy_) in [(62, 6), (88, 41)]:                                          # 裂紋
+        line([(cx_, cy_), (cx_ + 3, cy_ + 2), (cx_ + 2, cy_ + 5)])
+    im.outline("#120e24")
+    return im
+
+
 def torch_sheet():
-    """火把：兩格火焰並排（每格 16x32），CSS 以 steps(2) 切換形成搖曳。"""
-    im = Img(32, 32)
-    for f in (0, 1):
-        ox = f * 16
-        im.rect(ox + 6, 14, ox + 10, 28, ("#9a9aa8", "#6a6a7c", "#3a3a4a"))
-        im.rect(ox + 3, 10, ox + 13, 15, ("#7a7a8c", "#52526a", "#2a2a3a"))
-        im.rect(ox + 5, 26, ox + 11, 31, ("#7a7a8c", "#52526a", "#2a2a3a"))
-        sway = 1 if f else -1
-        im.ellipse(ox + 8 + sway * 0.6, 6, 4.2, 6.4, ("#ffe27a", "#ff9a24", "#c8381c"))
-        im.ellipse(ox + 8 + sway * 0.4, 7.4, 2.2, 3.6, ("#ffffff", "#fff3a0", "#ffd24a"), edge=None)
+    """V1.11 重繪：牆上的鐵製火炬座＋火盆，火焰 4 幀（每格 20x40）。CSS 以 steps 依序切換。
+    火焰分外焰（紅橘）、內焰（黃）、焰心（白）三層，加上飄起的火星。"""
+    FW, FH = 20, 40
+    im = Img(FW * 4, FH)
+    iron = ("#8a8aa0", "#5a5a72", "#2a2a3a")
+    flames = [(0, 0, 1.0), (.7, -1, 1.06), (-.4, .5, .95), (-.8, -.5, 1.03)]   # (左右擺動, 高度變化, 粗細)
+    sparks = [[(6, 4), (13, 1)], [(12, 3), (8, 0)], [(5, 2), (14, 5)], [(10, 1), (7, 6)]]
+    for f, (sway, dh, fat) in enumerate(flames):
+        ox = f * FW
+        # 牆上的固定座與斜撐
+        im.rect(ox + 8, 30, ox + 12, 40, iron)
+        im.rect(ox + 6, 34, ox + 14, 36, iron)
+        im.poly([(ox + 9, 30), (ox + 11, 30), (ox + 15, 24), (ox + 13, 24)], iron)
+        # 火盆（上寬下窄、邊緣有鉚釘）
+        im.poly([(ox + 3, 19), (ox + 17, 19), (ox + 14, 26), (ox + 6, 26)], ("#a8a8bc", "#6a6a82", "#33334a"))
+        im.rect(ox + 2, 18, ox + 18, 20, ("#c8c8da", "#8a8aa0", "#44445a"))
+        for rx in (5, 10, 15):
+            im.put(ox + rx, 22, "#d8d8e8")
+        # 火焰
+        fx = ox + 10 + sway
+        im.ellipse(fx, 11.5 + dh * .5, 5.6 * fat, 8.6 + dh * .4, ("#ff7a2a", "#e8461c", "#a82410"), edge="#6a1408")
+        im.poly([(fx - 3, 8), (fx + sway * 1.5, 0 + dh), (fx + 3, 8)], ("#ff7a2a", "#e8461c", "#a82410"), edge=None)
+        im.ellipse(fx - sway * .2, 13 + dh * .3, 3.6 * fat, 6 + dh * .3, ("#ffe27a", "#ffb030", "#ff8a1a"), edge=None)
+        im.ellipse(fx - sway * .3, 15, 1.8, 3.2, ("#ffffff", "#fff6c0", "#ffe27a"), edge=None)
+        for (sx, sy) in sparks[f]:
+            im.put(ox + sx, sy, "#ffe27a")
     im.outline()
+    return im
+
+
+def skull_sign():
+    """V1.11：插在洞邊的木製告示牌（32x44）：木板、木紋、釘子、畫著骷髏頭，表示危險。"""
+    im = Img(32, 44)
+    wood = ("#d8a060", "#a8682e", "#5a3414")
+    im.rect(14, 18, 18, 44, wood)                                    # 木樁
+    for y in range(20, 44, 5):
+        im.put(15, y, "#7a461a")
+    im.poly([(2, 3), (30, 1), (31, 22), (1, 24)], wood)              # 微微歪斜的木板
+    for y in (8, 14, 19):
+        for x in range(4, 29):
+            if (x * 7 + y) % 11 > 2:
+                im.put(x, y + (1 if x > 16 else 0), "#8a5424")       # 木紋
+    for (nx, ny) in [(4, 4), (27, 3), (4, 21), (28, 20)]:
+        im.put(nx, ny, "#d8d8e8"); im.put(nx + 1, ny + 1, "#5a5a72")  # 釘子
+    # 骷髏頭（白骨＋黑眼窩＋牙齒），下方交叉的骨頭
+    im.ellipse(16, 10, 6.2, 5.4, ("#ffffff", "#ece6d8", "#b8b0a0"), edge="#2a1a10")
+    im.rect(12, 13, 21, 17, ("#ffffff", "#ece6d8", "#b8b0a0"), edge="#2a1a10")
+    for (ex, ey) in [(13, 9), (14, 9), (13, 10), (14, 10), (18, 9), (19, 9), (18, 10), (19, 10)]:
+        im.put(ex, ey, "#1a0a08")
+    im.put(16, 12, "#1a0a08")
+    for tx in (13, 15, 17, 19):
+        im.put(tx, 15, "#2a1a10")
+    bone = ("#ffffff", "#ece6d8", "#b8b0a0")
+    im.poly([(7, 17), (9, 16), (25, 21), (23, 22)], bone, edge="#2a1a10")      # 交叉的骨頭（兩端有骨節）
+    im.poly([(23, 16), (25, 17), (9, 22), (7, 21)], bone, edge="#2a1a10")
+    for (bx, by) in [(7, 16), (25, 16), (7, 22), (25, 22)]:
+        im.ellipse(bx, by, 1.8, 1.6, bone, edge="#2a1a10")
+    im.ellipse(16, 10, 6.2, 5.4, ("#ffffff", "#ece6d8", "#b8b0a0"), edge="#2a1a10")   # 骷髏頭畫在骨頭上面
+    im.rect(12, 13, 21, 17, ("#ffffff", "#ece6d8", "#b8b0a0"), edge="#2a1a10")
+    for (ex, ey) in [(13, 9), (14, 9), (13, 10), (14, 10), (18, 9), (19, 9), (18, 10), (19, 10)]:
+        im.put(ex, ey, "#1a0a08")
+    im.put(16, 12, "#1a0a08")
+    for tx in (13, 15, 17, 19):
+        im.put(tx, 15, "#2a1a10")
+    im.outline("#2a1408")
     return im
 
 
@@ -1842,6 +2094,48 @@ def coin_pile2():
     return im
 
 
+# =====================================================================
+# V1.10：連貫場景用的刺球與前景花草
+# =====================================================================
+def spiky_ball():
+    """球蓋姆丟的刺球（原創造型，24x24）：紫色圓球、白色短刺、一隻生氣的眼睛。"""
+    im = Img(24, 24)
+    for i in range(8):
+        a = i * math.pi / 4
+        tip = (12 + 11 * math.cos(a), 12 + 11 * math.sin(a))
+        b1 = (12 + 7 * math.cos(a - .32), 12 + 7 * math.sin(a - .32))
+        b2 = (12 + 7 * math.cos(a + .32), 12 + 7 * math.sin(a + .32))
+        im.poly([b1, tip, b2], ("#ffffff", "#e8e8f4", "#a8a8c0"), edge=None)
+    m = _sphere_mask(im, [(12, 12, 7.6)])
+    _paint_shaded(im, m, ["#3a1458", "#5a2482", "#7a3cae", "#a466d8", "#d0a8f4"], outline="#24083a")
+    for (x, y) in [(13, 10), (14, 10), (13, 11), (14, 11), (15, 11)]:
+        im.put(x, y, "#ffffff")
+    im.put(14, 11, "#1a0a24"); im.put(15, 10, "#1a0a24")
+    for x in range(12, 17):
+        im.put(x, 8 + (1 if x < 14 else 0), "#1a0a24")
+    im.outline("#1a0a24")
+    return im
+
+
+def fg_tuft(seed):
+    """前景的大草叢與小花（48x32），放在畫面最下方、比地面移動得快。"""
+    im = Img(48, 32)
+    r = _rnd(seed)
+    for k in range(9):
+        bx = 4 + k * 5 + r() * 2
+        h = 16 + r() * 14
+        lean = (r() - .5) * 8
+        im.poly([(bx - 2, 32), (bx + lean, 32 - h), (bx + 2, 32)], ("#7ad860", "#38a03a", "#1d5a24"), edge=None)
+    for k in range(3):
+        fx, fy = 8 + r() * 32, 6 + r() * 10
+        col = ["#ff6a8a", "#ffe066", "#ffffff"][k % 3]
+        for (dx, dy) in [(0, -1.6), (1.6, 0), (0, 1.6), (-1.6, 0)]:
+            im.ellipse(fx + dx, fy + dy, 1.4, 1.4, (col, col, "#c05070" if col == "#ff6a8a" else "#c8a020"), edge=None)
+        im.ellipse(fx, fy, 1, 1, ("#ffb020", "#ff9a10", "#c06a00"), edge=None)
+    im.outline("#123e18")
+    return im
+
+
 def build():
     data = {"characters": {}, "items": {}, "tiles": {}, "climb": {}, "hidden": {}, "fx": {}, "walk": {}, "bg": {}, "ui": {}}
     data["characters"]["red"] = adventurer2(RED, BLUE, RED, "#e32d20")
@@ -1877,7 +2171,12 @@ def build():
     data["bg"]["pillar_shaft"] = pillar_shaft()
     data["bg"]["pillar_cap"] = pillar_cap(False)
     data["bg"]["pillar_base"] = pillar_cap(True)
-    data["bg"]["window"] = arch_window()
+    data["bg"]["grate"] = ceiling_grate()          # V1.12：地宮沒有窗戶，改成天花板排水口、牢房、壁龕、浮雕
+    data["bg"]["cell"] = prison_cell()
+    data["bg"]["eyes"] = glow_eyes()
+    data["bg"]["niche"] = tomb_niche()
+    data["bg"]["candle"] = candle_sheet()
+    data["bg"]["relief"] = stone_relief()
     data["bg"]["torch"] = torch_sheet()
     data["bg"]["chain"] = chain()
     data["bg"]["banner"] = banner()
@@ -1887,6 +2186,7 @@ def build():
     data["scene"] = {}
     for f in range(4):
         data["scene"][f"coin_{f}"] = coin(f)
+    data["scene"]["skull_sign"] = skull_sign()
     data["scene"]["ground_top"] = ground_top()
     data["scene"]["ground_fill"] = ground_fill()
     data["scene"]["cloud"] = cloud()
@@ -1922,6 +2222,9 @@ def build():
     data["scene"]["cloud_far"] = forest_band(13, ["#a8c4ec", "#b8d0f2", "#c8dcf6", "#d8e6fa"], None)
     data["scene"]["cloud_mid"] = forest_band(21, ["#c4d6f4", "#d6e4fa", "#e8f0fe", "#f6faff", "#ffffff"], "#a8bce4", h=80)
     data["scene"]["coin_pile"] = coin_pile2()
+    data["scene"]["spiky"] = spiky_ball()
+    data["scene"]["fg_tuft_0"] = fg_tuft(3)
+    data["scene"]["fg_tuft_1"] = fg_tuft(9)
     data["gesture"] = {
         "red": adventurer_pose(RED, BLUE, RED, "#e32d20", "peace"),
         "green": adventurer_pose(GREEN, ("#6a8cff", "#3a56c8", "#1e2a86"), GREEN, "#2fb84a", "startled"),

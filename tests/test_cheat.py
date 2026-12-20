@@ -45,26 +45,31 @@ class CheatMenuTests(unittest.TestCase):
         g.discard_held()
         self.assertIsNone(g.players[0]["held"])
 
-    def test_teleport_moves_player_and_keeps_turn(self):
+    def test_teleport_moves_player_and_ends_turn(self):
+        """V1.10：被球蓋姆吊過去就算這回合的行動，不能再擲骰。"""
         g = new_game(3, dice=[2]); clear_items(g); g.hidden = {}
         res = g.cheat("teleport", cell=27)
         self.assertEqual(g.players[0]["position"], 27)
-        self.assertEqual(g.phase, "await_roll")
-        self.assertEqual(g.current, 0)
+        self.assertEqual(g.phase, "turn_end")
         anim = [a for a in res["animation"] if a["type"] == "lakitu_carry"]
         self.assertEqual(anim, [{"type": "lakitu_carry", "player": 0, "from": 1, "to": 27}])
-        g.roll()                                    # 到達後仍可擲骰，從 27 開始走
-        g.skip_item()
-        self.assertGreater(g.players[0]["position"], 1)
+        with self.assertRaises(GameError) as cm:
+            g.roll()
+        self.assertEqual(cm.exception.status, 409)
+        g.end_turn()
+        self.assertEqual(g.current, 1)
 
     def test_teleport_bounds(self):
-        g = new_game(2); clear_items(g)
         for bad in (0, 40, 41, -3, "5", None, 2.5, True):
+            g = new_game(2); clear_items(g)
             with self.assertRaises(GameError) as cm:
                 g.cheat("teleport", cell=bad)
             self.assertEqual(cm.exception.code, "bad_cell", bad)
-        self.assertEqual(g.players[0]["position"], 1)
-        g.cheat("teleport", cell=1)                 # 原地：不產生動畫
+            self.assertEqual(g.players[0]["position"], 1)
+        g = new_game(2); clear_items(g)
+        g.cheat("teleport", cell=1)                 # 原地：不產生動畫，但同樣算一回合
+        self.assertEqual(g.phase, "turn_end")
+        g = new_game(2); clear_items(g)
         g.cheat("teleport", cell=39)
         self.assertEqual(g.players[0]["position"], 39)
 

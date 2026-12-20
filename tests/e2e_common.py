@@ -48,8 +48,7 @@ def new_game_via_ui(page, n):
     page.goto(URL)
     page.evaluate("sessionStorage.clear()")
     page.goto(URL)
-    page.click("#btn-start")
-    page.click(f"[data-count='{n}']")
+    open_select(page, n)
     pick_default(page, n)
     page.click("#btn-begin")
     page.wait_for_selector("#screen-game.active")
@@ -60,11 +59,26 @@ def new_game_via_ui(page, n):
     return g
 
 
+def open_select(page, n):
+    """V1.10 連貫世界：主畫面按「開始遊戲」→ 角色退到站位 → 頂 n 人的 ？方塊 → 選角站。"""
+    page.wait_for_function("window.World && World.station() === 'menu' && !World.isIntro() && !window.__escape.S.worldBusy", timeout=15000)
+    page.click("#btn-start")
+    page.wait_for_function("World.station() === 'count' && !window.__escape.S.worldBusy", timeout=15000)
+    page.click(f".wcount[data-count='{n}']")
+    page.wait_for_function("World.station() === 'select' && !window.__escape.S.worldBusy", timeout=15000)
+
+
+def pick(page, chars):
+    """依序點選角色；每位都等他做完招牌手勢、掛上牌子再點下一位。"""
+    for c in chars:
+        page.click(f".sel-char[data-char='{c}']", force=True)
+        page.wait_for_function(f"document.querySelector(\".sel-char[data-char='{c}']\").classList.contains('taken')", timeout=5000)
+
+
 def pick_default(page, n):
-    """選角畫面：玩家 1..n 依序點選展示台上的 紅、綠、粉、黃。"""
-    for c in ["red", "green", "pink", "yellow"][:n]:
-        page.click(f".sel-char[data-char='{c}']", force=True)   # 角色在空中輕輕浮動，force 避免等待「靜止」
-    page.wait_for_function(f"document.querySelectorAll('.sel-char.taken').length >= {n}", timeout=5000)   # V1.8：先做完動作才消失
+    """選角：玩家 1..n 依序點選 紅、綠、粉、黃（V1.10：在連貫場景的選角站）。"""
+    page.wait_for_function("window.World && World.station() === 'select'", timeout=15000)
+    pick(page, ["red", "green", "pink", "yellow"][:n])
 
 
 def prep(g, dice=(), cur=0, **pos):

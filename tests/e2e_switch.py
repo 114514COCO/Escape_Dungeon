@@ -20,8 +20,8 @@ def centered(page):
 
 def to_menu_and_begin(page, n):
     page.click("#btn-menu"); page.click("#modal-options .modal-opt")
-    page.wait_for_selector("#screen-start.active")
-    page.click("#btn-start"); page.click(f"[data-count='{n}']"); C.pick_default(page, n); page.click("#btn-begin")
+    page.wait_for_selector("#screen-world.active")                      # V1.10：主選單在連貫世界裡
+    C.open_select(page, n); C.pick_default(page, n); page.click("#btn-begin")
     page.wait_for_selector("#screen-game.active"); page.wait_for_function("document.querySelectorAll('.piece').length > 0")
     C.wait_idle(page)
 

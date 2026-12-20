@@ -21,7 +21,7 @@
 
   // ------------------------------------------------------------ 畫面切換
   function show(name) {
-    if (name !== "chars" && window.Scenes) Scenes.SelectScene.stop();
+    if (name !== "world" && window.World) World.close();
     if (name !== "ending" && window.Scenes) Scenes.EndingScene.stop();
     document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.dataset.screen === name));
     $("debug-panel").hidden = !(name === "game" && S.cfg && S.cfg.debug);
@@ -32,44 +32,43 @@
   const playerLabel = (p) => `${p.name}（${charName(p.character)}）`;
 
   // ------------------------------------------------------------ 開始 / 人數 / 角色
-  function buildTitle() {
-    const cast = $("title-cast");
-    cast.innerHTML = "";
-    DEFAULT_CHARS.forEach((c) => cast.appendChild(Sprites.img("characters", c)));
-    cast.appendChild(Sprites.img("tiles", "castle", "castle"));
-  }
-
-  function buildCountScreen() {
-    const row = $("count-row");
-    row.innerHTML = "";
-    for (let n = S.cfg.min_players; n <= S.cfg.max_players; n++) {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "btn count-btn"; b.dataset.count = n;
-      b.innerHTML = `${n}<small>名玩家</small>`;
-      b.addEventListener("click", () => { S.count = n; S.selection = []; openSelect(); });
-      row.appendChild(b);
-    }
-  }
-
   /** 選角：晴天地面的場景，四位角色排在空中；玩家 1..N 依序點選，選走的角色會消失。 */
   const skipCutscenes = () => { try { return localStorage.getItem("escape_skip_cutscenes") === "1"; } catch (e) { return false; } };
-  function openSelect() {
-    show("chars");
-    $("sel-ui").classList.remove("playing");
-    $("sel-skip").hidden = true;
-    Scenes.SelectScene.open(S.cfg.characters, (id) => {
-      if (S.cutscene || S.selection.length >= S.count || S.selection.includes(id)) return;
-      S.selection.push(id);
+  // 連貫場景的各站（V1.10）
+  function openWorld() {
+    show("world");
+    World.open(S.cfg, { onCount, onPick });
+  }
+  function goMenu() { openWorld(); World.showMenu(); }
+  async function goCount() {
+    if (S.worldBusy) return;
+    S.worldBusy = true;
+    try { await World.toCount(); } finally { S.worldBusy = false; }
+  }
+  async function onCount(n) {
+    if (S.worldBusy || World.station() !== "count") return;
+    S.worldBusy = true;
+    try {
+      S.count = n; S.selection = [];
+      await World.chooseCount(n);
+      World.resetForNewGame();
+      World.toSelect();
+      $("sel-skip").hidden = true;
       renderCharScreen();
-    });
+    } finally { S.worldBusy = false; }
+  }
+  function onPick(id) {
+    if (S.cutscene || S.selection.length >= S.count || S.selection.includes(id)) return;
+    S.selection.push(id);
     renderCharScreen();
   }
+  function openSelect() { openWorld(); World.toSelect(); renderCharScreen(); }   // 相容：直接到選角站
   function renderCharScreen() {
     const sel = S.selection, n = S.count, done = sel.length >= n;
     const turn = sel.length;
     $("select-title").textContent = done ? "全員就緒！" : `玩家 ${turn + 1}，請選擇你的角色`;
     $("select-sub").textContent = done ? "確認無誤就按「開始冒險！」；想改可以按「重選上一位」。"
-      : "點選空中的角色。選走的角色會消失；角色只是棋子，不影響規則。";
+      : "點選站在地上的角色。選好的角色會掛上 P 牌往前一步；角色只是棋子，不影響規則。";
     const slots = $("select-slots");
     slots.innerHTML = "";
     for (let i = 0; i < n; i++) {
@@ -79,10 +78,11 @@
       if (i < turn) d.style.borderColor = charColor(sel[i]);
       slots.appendChild(d);
     }
-    S.cfg.characters.forEach((ch) => Scenes.SelectScene.setTaken(ch.id, sel.includes(ch.id)));
-    S.cfg.characters.forEach((ch) => Scenes.SelectScene.setGone(ch.id, done && !sel.includes(ch.id)));   // 選完後，沒被選的角色與雲消失
     $("btn-chars-undo").disabled = sel.length === 0;
-    $("btn-begin").disabled = !done;
+    $("btn-begin").disabled = true;
+    const snap = sel.length;
+    // 動作→P 牌→往前一步；選滿後沒被選的人走進水管。全部演完、而且選擇沒有再變，才能按「開始冒險」
+    World.setSelection(sel.slice(), n).then(() => { if (S.selection.length === snap && snap >= S.count) $("btn-begin").disabled = false; });
   }
 
   async function beginGame() {
@@ -96,10 +96,10 @@
     // 開始後的過場 → 黑方塊轉場（ESCAPE DUNGEON 標題卡）→ 地圖左上角的水管進場
     S.cutscene = true;
     const order = S.selection.slice();
-    $("sel-ui").classList.add("playing");
     $("sel-skip").hidden = false;
     try {
-      await Promise.race([Scenes.SelectScene.playCutscene(order), new Promise((r) => { S.skipCutscene = r; })]);
+      await Promise.race([World.playStart(order), new Promise((r) => { S.skipCutscene = r; })]);
+      World.stopAll();
       $("sel-skip").hidden = true;
       await Scenes.Transition.cover({ players: order });
       enterGame(res.state, false, { entry: true });
@@ -715,7 +715,7 @@
     } catch (e) {
       S.animating = false;
       UI.toast(e.message);
-      if (e.code === "no_game") { sessionStorage.removeItem("escape_game_id"); show("start"); }
+      if (e.code === "no_game") { sessionStorage.removeItem("escape_game_id"); goMenu(); }
       else if (["stale", "bad_phase"].includes(e.code)) await refresh();
     } finally {
       S.busy = false; S.animating = false;
@@ -743,9 +743,27 @@
       $("victory").hidden = true;
       if (S.inEnding || S.endingFor) {                       // 從結局回來：棋盤已經崩塌，重建
         S.inEnding = false; S.endingFor = null;
-        Scenes.Transition.clear();
-        enterGame(res.state, false);
-        UI.toast("遊戲已重新開始，位置、道具與能量均已恢復初始狀態。", "info");
+        if (skipCutscenes() || !window.Scenes) {
+          if (window.Scenes) Scenes.Transition.clear();
+          enterGame(res.state, false);
+          UI.toast("遊戲已重新開始，位置、道具與能量均已恢復初始狀態。", "info");
+          return;
+        }
+        // V1.12：同樣角色再玩一次 → 黑色方塊轉場（ESCAPE DUNGEON 標題卡）→ 水管進場，和開始冒險時一樣
+        S.cutscene = true;
+        try {
+          Scenes.Transition.clear();
+          await Scenes.Transition.cover({ players: res.state.players.map((p) => p.character) });
+          enterGame(res.state, false, { entry: true });
+          await Scenes.Transition.reveal();
+          S.busy = true;
+          $("hint-bar").hidden = true;
+          await S.renderer.playPipeEntry();
+        } catch (e) { console.error(e); Scenes.Transition.clear(); }
+        finally {
+          S.cutscene = false; S.busy = false;
+          if (S.state && S.renderer) { S.renderer.render(S.state, { snap: true }); renderAll(S.state); }
+        }
         return;
       }
       resetUi(res.state, false);
@@ -756,19 +774,32 @@
       UI.toast("遊戲已重新開始，位置、道具與能量均已恢復初始狀態。", "info");
     } catch (e) {
       UI.toast(e.message);
-      if (e.code === "no_game") { sessionStorage.removeItem("escape_game_id"); show("start"); }
+      if (e.code === "no_game") { sessionStorage.removeItem("escape_game_id"); goMenu(); }
     }
   }
 
-  function toMenu() {
-    sessionStorage.removeItem("escape_game_id");
-    $("victory").hidden = true;
-    S.inEnding = false; S.endingFor = null; S.freshWin = false;
-    if (window.Scenes) Scenes.Transition.clear();
-    if (S.cam) { S.cam.wide(); S.cam.onFrame = null; }
-    if (S.renderer) { S.renderer.destroy(); S.renderer = null; }
-    S.state = null;
-    show("start");
+  /** 回到主畫面。V1.11：先用黑色方塊轉場蓋住畫面，在黑幕後面換成主畫面，再讓方塊消失。 */
+  async function toMenu() {
+    if (S.toMenuBusy) return;
+    S.toMenuBusy = true;
+    try {
+      sessionStorage.removeItem("escape_game_id");
+      const anim = window.Scenes && !skipCutscenes();
+      if (anim) { Scenes.Transition.clear(); await Scenes.Transition.cover(); }
+      $("victory").hidden = true;
+      S.inEnding = false; S.endingFor = null; S.freshWin = false;
+      if (S.cam) { S.cam.wide(); S.cam.onFrame = null; }
+      if (S.renderer) { S.renderer.destroy(); S.renderer = null; }
+      S.state = null;
+      if (anim) {
+        goMenu();
+        await new Promise((r) => setTimeout(r, 120));
+        await Scenes.Transition.reveal();
+      } else {
+        if (window.Scenes) Scenes.Transition.clear();
+        goMenu();
+      }
+    } finally { S.toMenuBusy = false; }
   }
 
   // ------------------------------------------------------------ 隱藏的開發者指令：↑↓↑↓←→←→ a b a b
@@ -822,21 +853,19 @@
     S.cfg.characters.forEach((c) => { S.charById[c.id] = c; });
     S.cfg.items.forEach((i) => { S.itemById[i.id] = i; });
     S.cfg.hidden_items.forEach((i) => { S.hiddenById[i.id] = i; });
-    buildTitle();
-    buildCountScreen();
     $("btn-use-item").appendChild(Sprites.img("ui", "item"));
     $("btn-move").appendChild(Sprites.img("ui", "move"));
 
-    $("btn-start").addEventListener("click", () => show("count"));
+    $("btn-start").addEventListener("click", goCount);
     $("btn-rules").addEventListener("click", () => UI.showRules(S.cfg));
     $("btn-rules-game").addEventListener("click", (e) => { e.stopPropagation(); UI.showRules(S.cfg); });
-    $("btn-count-back").addEventListener("click", () => show("start"));
-    $("btn-chars-back").addEventListener("click", () => show("count"));
+    $("btn-count-back").addEventListener("click", async () => { if (S.worldBusy) return; S.worldBusy = true; try { await World.backToMenu(); } finally { S.worldBusy = false; } });
+    $("btn-chars-back").addEventListener("click", async () => { if (S.worldBusy || S.cutscene) return; S.worldBusy = true; S.selection = []; try { await World.backToCount(); } finally { S.worldBusy = false; } });
     $("btn-chars-undo").addEventListener("click", () => { if (S.cutscene) return; S.selection.pop(); renderCharScreen(); });
-    $("sel-skip").addEventListener("click", (e) => { e.stopPropagation(); Scenes.SelectScene.stop(); if (S.skipCutscene) S.skipCutscene(); });
-    $("btn-intro").addEventListener("click", playIntro);
-    $("intro-skip").addEventListener("click", (e) => { e.stopPropagation(); Intro.skip(); });
-    $("screen-intro").addEventListener("click", () => Intro.skip());
+    $("sel-skip").addEventListener("click", (e) => { e.stopPropagation(); World.stopAll(); if (S.skipCutscene) S.skipCutscene(); });
+    $("btn-intro").addEventListener("click", (e) => { e.stopPropagation(); playIntro(); });   // 不要讓同一下點擊冒泡到場景而立刻跳過
+    $("intro-skip").addEventListener("click", (e) => { e.stopPropagation(); World.skipIntro(); });
+    $("screen-world").addEventListener("click", () => { if (World.isIntro()) World.skipIntro(); });
     $("btn-begin").addEventListener("click", beginGame);
     $("btn-info").addEventListener("click", () => { $("info-panel").hidden = !$("info-panel").hidden; });
     $("info-close").addEventListener("click", () => { $("info-panel").hidden = true; });
@@ -854,7 +883,7 @@
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onSpinPointer, true);
     document.addEventListener("click", onSwallowClick, true);
-    document.addEventListener("keydown", (e) => { if (Intro.isPlaying() && ["Enter", " ", "Escape"].includes(e.key)) { e.preventDefault(); Intro.skip(); } });
+    document.addEventListener("keydown", (e) => { if (window.World && World.isIntro() && ["Enter", " ", "Escape"].includes(e.key)) { e.preventDefault(); World.skipIntro(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal").hidden) { if (S.ui.prompt) closePrompt(); else if (S.ui.mode && S.ui.mode.cancelable) cancelMode(); } });
 
     const gid = sessionStorage.getItem("escape_game_id");
@@ -865,19 +894,14 @@
         return;
       } catch (e) { sessionStorage.removeItem("escape_game_id"); }
     }
-    if (introSeen()) show("start"); else playIntro();
+    if (introSeen()) goMenu(); else playIntro();
   }
 
   // ------------------------------------------------------------ 開場動畫
   const introSeen = () => { try { return localStorage.getItem("escape_intro_seen") === "1"; } catch (e) { return false; } };
   function playIntro() {
-    show("intro");
-    $("screen-intro").classList.remove("fadeout");
-    Intro.play(() => {
-      try { localStorage.setItem("escape_intro_seen", "1"); } catch (e) { /* 隱私模式 */ }
-      $("screen-intro").classList.add("fadeout");
-      setTimeout(() => { if ($("screen-intro").classList.contains("active")) { show("start"); } $("screen-intro").classList.remove("fadeout"); }, 460);
-    });
+    openWorld();
+    World.playIntro().then(() => { try { localStorage.setItem("escape_intro_seen", "1"); } catch (e) { /* 隱私模式 */ } });
   }
 
   window.__escape = { S, act, chooseItem, camMode: () => (S.cam ? S.cam.mode : null), camInfo: () => (S.renderer ? S.renderer.camInfo : null), camSettled: () => (S.cam ? S.cam.settled() : true) };

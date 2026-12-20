@@ -23,28 +23,26 @@ def suite(page):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    # ================= 1. 選角：選完後其他角色與雲消失；草皮 =================
+    # ================= 1. 選角：選滿後其他角色走進水管消失；草皮（V1.10：連貫世界，不再有空中的雲） =================
     skip_on(page, False)
     page.evaluate("sessionStorage.clear()"); page.goto(C.URL)
-    page.click("#btn-start"); page.click("[data-count='2']"); page.wait_for_timeout(400)
-    for c in ("pink", "yellow"):
-        page.click(f".sel-char[data-char='{c}']", force=True)
-    page.wait_for_function("document.querySelectorAll('.sel-char.taken').length >= 2", timeout=5000)
-    st = page.evaluate("""(() => { const vis = (e) => getComputedStyle(e).visibility !== 'hidden';
-      return ['red', 'green'].map((c) => [vis(document.querySelector(`.sel-char[data-char='${c}']`)), vis(document.querySelector(`.sair-cloud[data-char='${c}']`))]); })()""")
-    check("選完角色後，沒被選的角色與腳下的雲都消失", st == [[False, False], [False, False]], st)
+    C.open_select(page, 2)
+    C.pick(page, ["pink", "yellow"])
+    page.wait_for_function("['red', 'green'].every((c) => World.info().actors.find((a) => a.c === c).hidden)", timeout=8000)
+    st = page.evaluate("""['red', 'green'].map((c) => getComputedStyle(document.querySelector(`.sel-char[data-char='${c}']`)).visibility)""")
+    check("選完角色後，沒被選的角色走進水管消失", st == ["hidden", "hidden"], st)
     page.click("#btn-chars-undo")
+    page.wait_for_function("['red', 'green'].every((c) => !World.info().actors.find((a) => a.c === c).hidden)", timeout=8000)
     page.wait_for_timeout(200)
-    st2 = page.evaluate("""['red', 'green'].map((c) => getComputedStyle(document.querySelector(`.sair-cloud[data-char='${c}']`)).visibility)""")
-    check("按「重選上一位」後，那些角色與雲重新出現", st2 == ["visible", "visible"], st2)
-    g = page.evaluate("""(() => { const seg = document.querySelector('.sg-ground'); const top = seg.querySelector('.sg-top'), fill = seg.querySelector('.sg-fill');
+    st2 = page.evaluate("""['red', 'green'].map((c) => getComputedStyle(document.querySelector(`.sel-char[data-char='${c}']`)).visibility)""")
+    check("按「重選上一位」後，那些角色從水管回來", st2 == ["visible", "visible"], st2)
+    g = page.evaluate("""(() => { const seg = document.querySelector('.wground'); const top = seg.querySelector('.sg-top'), fill = seg.querySelector('.sg-fill');
       return { segBg: getComputedStyle(seg).backgroundImage, topH: top.offsetHeight, fillTop: fill.offsetTop, topRepeat: getComputedStyle(top).backgroundRepeat }; })()""")
     check("草皮：草皮與泥土是分開的兩層，泥土從草皮下方才開始（頂端不會露出泥土）", g["segBg"] == "none" and g["fillTop"] >= 60 and g["topRepeat"] in ("repeat-x", "repeat-x repeat-x"), g)
     page.screenshot(path=f"{SHOTS}/v19_select_done.png")
 
     # ================= 2. 遊戲開始：角色從左上角水管「裡面」掉出來 =================
-    page.click(".sel-char[data-char='yellow']", force=True)
-    page.wait_for_function("document.querySelectorAll('.sel-char.taken').length >= 2", timeout=5000)
+    C.pick(page, ["yellow"])
     page.click("#btn-begin")
     page.wait_for_timeout(500); page.click("#sel-skip")
     page.wait_for_selector(".entry-pipe", timeout=20000)
@@ -107,18 +105,23 @@ def suite(page):
     check("管道入口壓低：開口在角色腳底的高度（第 18 格）", abs((geo["inB"]["top"] + 0.6) - feet18) < 0.8, geo["inB"])
     check("管道出口在出口格的上方（第 3 格），開口在下緣", geo["outF"]["bottom"] <= row3 + 3 and geo["outB"]["bottom"] <= row3 + 3, geo["outF"])
     check("出入口使用不同的貼圖，且內壁與外壁分開", len({geo["inF"]["src"], geo["inB"]["src"], geo["outF"]["src"], geo["outB"]["src"]}) == 4)
-    check("外壁畫在角色前面、內壁在後面；管子中段的前景複本平時隱藏", int(geo["zFront"]) > int(geo["zTok"]) and "pipes-front" in geo["inF"]["parent"] and "links" in geo["inB"]["parent"] and geo["copy"] == "none", geo)
+    # V1.11：外壁平時改在角色後面（不擋住頭上的道具、？方塊、跳起來的角色），有人掉進去時才移到角色前面（見 e2e_v111）
+    check("外壁與內壁分開；外壁平時在角色後面（V1.11）、內壁在最後面；管子中段的前景複本平時隱藏", int(geo["zFront"]) < int(geo["zTok"]) and "pipes-front" in geo["inF"]["parent"] and "links" in geo["inB"]["parent"] and geo["copy"] == "none", geo)
     C.prep(gm, dice=[2], p0=16); gm.players[0]["energy"] = 3
     C.reload_state(page)
     C.roll(page)
     C.start_sampling(page, """(() => ({ hid: !!document.querySelector('#board .piece[data-player="0"].inpipe'), copy: getComputedStyle(document.querySelector('.pipe-body.front-copy[data-pipe="18"]')).display,
       don: document.querySelectorAll('#board .fx-don').length, shake: document.getElementById('board').classList.contains('shake-small'), lying: document.querySelector('#board .piece[data-player="0"]').classList.contains('lying'),
       spark: document.querySelectorAll('#board .fx > *').length, t: performance.now() }))()""", step=30)
+    page.evaluate("""window.__donN = 0; window.__donObs = new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.classList && n.classList.contains('fx-don')) window.__donN++; })));
+      window.__donObs.observe(document.getElementById('board'), { subtree: true, childList: true });""")
     page.click("#btn-move", force=True); C.wait_idle(page)
     S = C.stop_sampling(page)
+    don_n = page.evaluate("window.__donObs.disconnect(), window.__donN")
     check("掉進管道：角色在管子裡時看不見", any(x["hid"] for x in S))
     check("掉進管道：管子中段的前景複本在旅途中出現（蓋住角色）", any(x["copy"] == "block" and x["hid"] for x in S) and S[-1]["copy"] == "none")
-    check("管內碰撞：隨機冒出許多「咚」", max(x["don"] for x in S) >= 2 and sum(1 for a, b in zip(S, S[1:]) if b["don"] > a["don"]) >= 4)
+    # V1.10：改用 MutationObserver 計算實際冒出的「咚」數（原本以 30ms 取樣數增加次數，偶爾漏算而不穩定）
+    check("管內碰撞：隨機冒出許多「咚」", don_n >= 4 and max(x["don"] for x in S) >= 1, (don_n, max(x["don"] for x in S)))
     check("管內碰撞：伴隨輕微震動與火星", any(x["shake"] and x["hid"] for x in S) and max(x["spark"] for x in S) >= 8)
     ly = [x["t"] for x in S if x["lying"]]
     check("出口：掉在地上暈眩（倒地），且很快就站起來（< 1 秒）", ly and ly[-1] - ly[0] < 1000 and not S[-1]["lying"], (ly[-1] - ly[0]) if ly else None)
@@ -159,7 +162,7 @@ def suite(page):
     gaps = [firsts[i + 1] - firsts[i] for i in (1, 2, 3)] if sorted(firsts) == [1, 2, 3, 4] else None
     check("結局：咚咚下墜間隔大幅縮短（每個 < 0.45 秒）", gaps and all(gp < 450 for gp in gaps), gaps)
     durs = {d for x in S for d in x["fast"]}
-    check("結局：咚咚下墜速度加快（0.13 秒落地）", durs == {"0.13s"}, durs)
+    check("結局：咚咚下墜速度加快（V1.11：0.08 秒落地）", durs == {"0.08s"}, durs)
     feet = page.evaluate("""[...document.querySelectorAll('#board .piece')].filter((d) => !d.classList.contains('offstage')).map((d) => parseFloat(d.style.top))""")
     check("結局：崩塌後其餘角色都跌到地板上", feet and all(abs(f - 75.6) < 0.3 for f in feet), feet)
     page.screenshot(path=f"{SHOTS}/v19_ruins.png")
@@ -180,11 +183,9 @@ def suite(page):
     for winner in ("green", "yellow"):
         skip_on(page, True)
         page.evaluate("sessionStorage.clear()"); page.goto(C.URL)
-        page.click("#btn-start"); page.click("[data-count='2']"); page.wait_for_timeout(300)
+        C.open_select(page, 2)
         others = [c for c in ("red", "pink") if c != winner]
-        for c in [winner] + others[:1]:
-            page.click(f".sel-char[data-char='{c}']", force=True)
-        page.wait_for_function("document.querySelectorAll('.sel-char.taken').length >= 2", timeout=5000)
+        C.pick(page, [winner] + others[:1])
         page.click("#btn-begin")
         page.wait_for_selector("#screen-game.active"); C.wait_idle(page)
         gw = C.server_game()

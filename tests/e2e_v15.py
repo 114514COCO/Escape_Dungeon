@@ -28,7 +28,7 @@ def suite(page):
     g = C.new_game_via_ui(page, 3)
     check("開局全圖：遠景／中景層與世界完全對齊（變換為單位矩陣）", ident(page.evaluate(LAYERS)["tf"]) and ident(page.evaluate(LAYERS)["tm"]), page.evaluate(LAYERS))
     check("背景分成遠景與中景兩個視差層", page.locator("#castle-bg .layer").count() == 2 and page.locator("#castle-bg .layer-mid .bg-pillar").count() >= 3
-          and page.locator("#castle-bg .layer-far .bg-window").count() >= 2)
+          and page.locator("#castle-bg .layer-far .bg-grate").count() >= 2)   # V1.12：拱窗改為天花板排水口
     C.click_blank(page); C.wait_idle(page)
     L = page.evaluate(LAYERS)
     check("鏡頭拉近後：遠景與中景不再與世界對齊（出現錯位）", (not ident(L["tf"])) and (not ident(L["tm"])), L)

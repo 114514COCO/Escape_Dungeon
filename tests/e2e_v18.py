@@ -23,24 +23,22 @@ def open_select(page, n):
     skip_on(page, False)
     page.evaluate("sessionStorage.clear()")
     page.goto(C.URL)
-    page.click("#btn-start"); page.click(f"[data-count='{n}']")
-    page.wait_for_timeout(500)
+    C.open_select(page, n)
 
 
-TEAM = """(() => ({ t: performance.now(), a: [...document.querySelectorAll('.actor.team')].map(e => [parseFloat(e.style.left), parseFloat(e.style.top)]),
-  cam: window.Scenes.SelectScene.cam(), bub: [...document.querySelectorAll('.sbubble')].map(b => [b.textContent, b.className]) }))()"""
+# V1.10：過場改在連貫世界中播放，鏡頭位置用 World.info() 取得（世界座標）
+TEAM = """(() => ({ t: performance.now(), st: World.station(), a: World.info().actors.filter((a) => a.badge).map((a) => [a.x, a.y]),
+  cam: World.info().cam.x, bub: [...document.querySelectorAll('#world-stage .sbubble')].map(b => [b.textContent, b.className]) }))()"""
 
 
 def run_until_bubble(page, order):
-    """播放過場到第一句台詞出現為止，回傳取樣資料；之後按「跳過」。"""
+    """播放開場過場到第一句台詞出現為止，回傳取樣資料；之後按「跳過」。"""
     open_select(page, len(order))
-    for c in order:
-        page.click(f".sel-char[data-char='{c}']", force=True)
-    page.wait_for_function(f"document.querySelectorAll('.sel-char.taken').length >= {len(order)}", timeout=5000)
+    C.pick(page, order)
     C.start_sampling(page, TEAM, step=40)
     t0 = page.evaluate("performance.now()")
     page.click("#btn-begin")
-    page.wait_for_function("[...document.querySelectorAll('.sbubble')].length > 0", timeout=30000)
+    page.wait_for_function("World.station() === 'start' && [...document.querySelectorAll('#world-stage .sbubble')].length > 0", timeout=30000)
     page.wait_for_timeout(300)
     S = C.stop_sampling(page)
     page.click("#sel-skip")
@@ -52,29 +50,30 @@ def suite(page):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    # ================= 1. 選角場景的美術與版面 =================
+    # ================= 1. 選角站的美術與版面（V1.10：連貫世界） =================
     open_select(page, 4)
+    page.wait_for_function("(() => { const i = World.info(); return Math.abs(i.cam.x - i.camT.x) < 1 && Math.abs(i.cam.z - i.camT.z) < 0.002; })()", timeout=8000)   # 等鏡頭停好
     info = page.evaluate("""(() => {
-      const rs = [...document.querySelectorAll('.sel-char')].map(e => e.getBoundingClientRect());
+      const rs = [...document.querySelectorAll('.sel-char')].map(e => e.querySelector('img').getBoundingClientRect());
       const l = Math.min(...rs.map(r => r.left)), r = Math.max(...rs.map(r => r.right));
-      const pipe = document.querySelector('.spipe').getBoundingClientRect();
-      const g = [...document.querySelectorAll('.sg-ground')].map(e => e.getBoundingClientRect());
+      const pipe = document.querySelector('.wpipe.exit').getBoundingClientRect();
+      const g = [...document.querySelectorAll('.wground:not(.chunk)')].map(e => e.getBoundingClientRect());
       const z = (s) => parseInt(getComputedStyle(document.querySelector(s)).zIndex);
       return { center: (l + r) / 2, vw: innerWidth, pipeRight: pipe.right, pipeBottom: pipe.bottom, groupLeft: l, groundTop: Math.min(...g.map(x => x.top)),
-               zPipe: z('.spipe'), zGround: z('.sg-ground'), forest: document.querySelectorAll('.sband').length, trees: document.querySelectorAll('.stree').length,
-               pile: document.querySelectorAll('.spile').length, platforms: document.querySelectorAll('#sel-stage .sbrick').length, coins: document.querySelectorAll('#sel-stage .scoin').length };
+               zPipe: z('.wpipe.exit'), zGround: z('.wground'), forest: document.querySelectorAll('#world-stage .wband').length, trees: document.querySelectorAll('#world-stage .wtree').length,
+               pile: document.querySelectorAll('.spile, .wpile').length, platforms: document.querySelectorAll('#world-stage .wbrick').length, coins: document.querySelectorAll('#world-stage .wcoin').length };
     })()""")
     check("選角：四位角色位於畫面中央（誤差 < 2%）", abs(info["center"] - info["vw"] / 2) < info["vw"] * 0.02, info)
-    check("選角：水管在角色的左邊", info["pipeRight"] < info["groupLeft"], info)
+    check("選角：離場用的水管在角色的左邊", info["pipeRight"] < info["groupLeft"], info)
     check("選角：水管從地底伸出（下半段延伸到地面以下，且被地面擋住）", info["pipeBottom"] > info["groundTop"] + 40 and info["zGround"] > info["zPipe"], info)
-    check("背景：新增樹林遠景（兩層樹林帶＋中景的樹）", info["forest"] == 2 and info["trees"] >= 4, info)
-    check("過場用的大堆金幣已移除，只保留浮空平台與旋轉的金幣", info["pile"] == 0 and info["platforms"] >= 12 and info["coins"] >= 12, info)
-    gap = page.evaluate("""(() => { const G0 = window.Scenes.GAP0, G1 = window.Scenes.GAP1;
-      const bushes = [...document.querySelectorAll('#sel-stage .sbush')].map(b => [parseFloat(b.style.left), parseFloat(b.style.left) + parseFloat(b.style.width)]);
-      const pit = document.querySelector('.spit'); const bg = getComputedStyle(pit).backgroundImage;
+    check("背景：樹林遠景（兩層樹林帶＋中景的樹）", info["forest"] == 2 and info["trees"] >= 4, info)
+    check("沒有大堆金幣，只有浮空平台與旋轉的金幣", info["pile"] == 0 and info["platforms"] >= 12 and info["coins"] >= 12, info)
+    gap = page.evaluate("""(() => { const G0 = World.HOLE0, G1 = World.HOLE1;
+      const bushes = [...document.querySelectorAll('#world-stage .wbush')].map(b => [parseFloat(b.style.left), parseFloat(b.style.left) + parseFloat(b.style.width)]);
+      const pit = document.querySelector('.wpit'); const bg = getComputedStyle(pit).backgroundImage;
       return { over: bushes.filter(([a, b]) => b > G0 - 20 && a < G1 + 20), grad: bg.includes('linear-gradient'), img: bg.includes('url(') }; })()""")
-    check("空隙：上方沒有草叢", gap["over"] == [], gap)
-    check("空隙：用比地面更深的泥土圖，並由上往下漸暗", gap["grad"] and gap["img"], gap)
+    check("大洞：上方沒有草叢", gap["over"] == [], gap)
+    check("大洞：用比地面更深的泥土圖，並由上往下漸暗", gap["grad"] and gap["img"], gap)
     page.screenshot(path=f"{SHOTS}/v18_select.png")
 
     # ================= 2. 選角手勢 =================
@@ -92,38 +91,36 @@ def suite(page):
     check("翠帽冒險家：嚇一跳（換成嚇到的圖、跳起來、頭上「！」）", gest["green"]["gesture"] and gest["green"]["anims"] > 0 and "！" in gest["green"]["bub"], gest["green"])
     check("粉紅公主：敬禮（換成敬禮的圖）", gest["pink"]["gesture"] and gest["pink"]["anims"] > 0, gest["pink"])
     check("小小礦工：小幅度跳一跳（跳躍動畫）", gest["yellow"]["anims"] > 0 and gest["yellow"]["normal"], gest["yellow"])
-    check("做完動作後才消失", all(page.evaluate(f"document.querySelector(\".sel-char[data-char='{c}']\").classList.contains('taken')") for c in gest))
+    check("做完動作後才掛上牌子（V1.10：不再消失，而是掛 P 牌往前一步）",
+          all(page.evaluate(f"document.querySelector(\".sel-char[data-char='{c}']\").classList.contains('taken') && !!document.querySelector(\".sel-char[data-char='{c}'] .wbadge\")") for c in gest))
 
     # ================= 3. 台詞（依角色與隊伍組成） =================
-    lines = page.evaluate("""(() => { const f = window.Scenes.SelectScene.firstLine;
+    lines = page.evaluate("""(() => { const f = World.firstLine;
       return [f(['red','green']), f(['red','pink']), f(['green','yellow']), f(['green','red']), f(['pink','red']), f(['pink','yellow']), f(['yellow','red']), f(['yellow','red','green'])]; })()""")
     want = ["快看！我們要發財啦！", "就當是獻給妳的彩禮了！", "看那邊，好多金幣！", "亮晶晶！哥你快看！", "我們王國也是富裕起來了！", "搬！蘑菇頭快搬！搬金幣！", "呀～～～～！", "誰都別跟我搶呀！"]
     check("四個角色各自的台詞與條件句（8 種組合全部正確）", [x["text"] for x in lines] == want, [x["text"] for x in lines])
     check("小小礦工的台詞以高音（尖叫）樣式顯示", lines[6].get("cls") == "shriek" and lines[7].get("cls") == "shriek")
 
-    # ================= 4. 過場節奏：出水管總時長一致、鏡頭很快右移、拉回後很快說話 =================
-    durations, pans = {}, []
+    # ================= 4. 過場節奏：排好隊後很快右移、右移放慢、拉回後很快說話（V1.10：不再從水管冒出） =================
+    pans = []
     for order in (["yellow", "red"], ["red", "green", "pink", "yellow"]):
         t0, S = run_until_bubble(page, order)
-        land = None
-        for smp in S:
-            if len(smp["a"]) == len(order) and all(abs(y - 600) < 1 for _, y in smp["a"]) and all(x > 400 for x, _ in smp["a"]):
-                land = smp["t"]; break
-        pan = next((smp["t"] for smp in S if land and smp["t"] > land and smp["cam"] > 700), None)
+        S = [x for x in S if x["st"] == "start"]
+        cam0 = S[0]["cam"] if S else 0
+        lined = next((smp["t"] for smp in S if len(smp["a"]) == len(order) and all(abs(y - 600) < 1 for _, y in smp["a"])), None)
+        pan = next((smp["t"] for smp in S if lined and smp["t"] >= lined and smp["cam"] > cam0 + 40), None)
+        far = max(smp["cam"] for smp in S) if S else 0
+        arrive = next((smp["t"] for smp in S if pan and smp["cam"] > far - 60), None)
+        back = next((smp["t"] for smp in S if arrive and smp["t"] > arrive and smp["cam"] < 2360), None)
         bub = next((smp for smp in S if smp["bub"]), None)
-        back = next((smp["t"] for smp in S if pan and smp["t"] > pan + 500 and smp["cam"] < 830), None)
-        durations[len(order)] = (land - t0) if land else None
-        arrive = next((smp["t"] for smp in S if pan and smp["t"] > pan and smp["cam"] > 2250), None)
-        pans.append((arrive - pan) if pan and arrive else None)
         if len(order) == 2:
             check("2 人：第一句台詞是小小礦工的「呀～～～～！」（高音樣式）", bub and bub["bub"][0][0] == "呀～～～～！" and "shriek" in bub["bub"][0][1], bub and bub["bub"])
         else:
             check("4 人：第一句台詞是赤帽冒險家（隊伍有公主）的「就當是獻給妳的彩禮了！」", bub and bub["bub"][0][0] == "就當是獻給妳的彩禮了！", bub and bub["bub"])
-        check(f"{len(order)} 人：全員落地後很快（< 0.6 秒）鏡頭開始右移", land and pan and pan - land < 600, (land, pan))
+        check(f"{len(order)} 人：排好隊後很快（< 0.6 秒）鏡頭開始右移", lined and pan and pan - lined < 600, (lined, pan))
         check(f"{len(order)} 人：鏡頭拉回到位後很快（< 0.5 秒）出現第一句台詞", back and bub and bub["t"] - back < 500, (back, bub and bub["t"]))
-    d2, d4 = durations.get(2), durations.get(4)
-    check("出水管的總時長與人數無關（2 人與 4 人相差 < 0.4 秒）", d2 and d4 and abs(d2 - d4) < 400, durations)
-    check("鏡頭右移速度放慢（從開始移動到抵達金幣平台 > 1.1 秒；上一版約 0.7 秒）", pans and all(p and p > 1100 for p in pans), pans)
+        pans.append((arrive - pan) if pan and arrive else None)
+    check("鏡頭右移速度從容（從開始移動到抵達金幣平台 > 1.1 秒）", pans and all(p and p > 1100 for p in pans), pans)
 
     # ================= 5. 遊戲內：草 4 幀、終點牌子、球蓋姆 =================
     skip_on(page, True)
@@ -165,7 +162,7 @@ def suite(page):
     skip_on(page, False)
     C.roll(page)
     C.start_sampling(page, """(() => ({ t: performance.now(), thw: document.querySelectorAll('#board .token.thwomp').length,
-      shake: document.getElementById('board').classList.contains('shake') || document.getElementById('app').classList.contains('bigshake'),
+      shake: ['shake', 'shake-hard'].some((c) => document.getElementById('board').classList.contains(c)) || document.getElementById('app').classList.contains('bigshake'),   // V1.11：改為更劇烈的 shake-hard
       dust: document.querySelectorAll('#board .fx > *').length, falling: [...document.querySelectorAll('#board .tile.cell')].filter(t => t.getAnimations().some(a => a.playState === 'running')).length }))()""", step=40)
     page.click("#btn-move", force=True)
     page.wait_for_function("[...document.querySelectorAll('#board .piece.lying')].length >= 3", timeout=40000)
@@ -176,7 +173,7 @@ def suite(page):
         if smp["thw"] and smp["thw"] not in firsts:
             firsts[smp["thw"]] = smp["t"]
     shake_after = all(any(x["shake"] and t <= x["t"] <= t + 700 for x in S) for t in firsts.values())
-    check("結局：四個咚咚一個接一個砸下（不是同時；V1.9 起間隔縮短）", sorted(firsts) == [1, 2, 3, 4] and all(firsts[i + 1] - firsts[i] > 150 for i in (1, 2, 3)), firsts)
+    check("結局：四個咚咚一個接一個砸下（不是同時；V1.9 起間隔縮短）", sorted(firsts) == [1, 2, 3, 4] and all(firsts[i + 1] - firsts[i] > 100 for i in (1, 2, 3)), firsts)   # V1.11 間隔約 0.2 秒
     check("結局：每個咚咚砸下後都有震動", shake_after)
     peak = max(x["dust"] for x in S)
     check("結局：每次撞擊噴出大量粒子", peak >= 40, peak)
