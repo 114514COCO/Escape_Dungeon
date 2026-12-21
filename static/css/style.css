@@ -806,3 +806,32 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 #world-stage[data-station="count"] .wactor:not(.picking):not(.leaving):not(.pant) > img,
 #world-stage[data-station="select"] .wactor:not(.picking):not(.leaving):not(.pant) > img { animation: wbob var(--bob-dur, 1.8s) ease-in-out var(--bob-delay, 0s) infinite alternate; }
 @keyframes wbob { from { translate: 0 0; } to { translate: 0 -8px; } }
+
+/* V1.13：球蓋姆的彩蛋（小趣聞、秘技紙條） */
+#world-stage[data-station="menu"] .wlakitu { pointer-events: auto; cursor: pointer; }
+.wtalk { position: absolute; transform: translate(-100%, -100%); background: #fff; color: #111; border: 4px solid #111; border-radius: 14px; padding: 8px 16px;
+  font-size: 19px; font-weight: 900; line-height: 1.45; max-width: 400px; width: max-content; z-index: 20; animation: bubblein .18s steps(3); box-shadow: 4px 4px 0 #0005; pointer-events: none; }
+.wtalk::after { content: ""; position: absolute; right: 18px; top: 100%; border: 10px solid transparent; border-top-color: #111; border-right: 0; }
+.wtalk.story::before { content: "▼"; position: absolute; right: 10px; bottom: 2px; font-size: 11px; color: #c03030; animation: talknext .6s steps(2) infinite; }
+@keyframes talknext { 50% { transform: translateY(3px); } }
+#world-title.egg-hide { opacity: 0 !important; transition: opacity .3s; }
+.wnote { position: absolute; left: 0; top: 0; width: 72px; z-index: 21; cursor: pointer; filter: drop-shadow(3px 4px 0 #0006); }
+.wnote img { width: 100%; display: block; image-rendering: pixelated; pointer-events: none; }
+.wnote::after { content: ""; position: absolute; inset: -18px; }   /* 稍微放大點擊範圍 */
+#note-overlay { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: #0003; cursor: pointer; overflow: hidden; }
+@property --burn { syntax: "<percentage>"; inherits: true; initial-value: -12%; }
+.note-paper { position: relative; width: min(64vmin, 760px); aspect-ratio: 4 / 3; transform: rotate(-2deg);
+  background: radial-gradient(ellipse at 30% 25%, #fff6d0, #f2dc98 55%, #d8b46a 100%); border: 3px solid #8a6a2a; box-shadow: 10px 14px 0 #0005, inset 0 0 40px #a8823c66;
+  display: flex; align-items: center; justify-content: center; --burn: -12%;
+  -webkit-mask-image: linear-gradient(to top, transparent var(--burn), #000 calc(var(--burn) + 6%)); mask-image: linear-gradient(to top, transparent var(--burn), #000 calc(var(--burn) + 6%)); }
+.note-paper::before { content: ""; position: absolute; right: 0; bottom: 0; width: 18%; height: 18%; background: linear-gradient(135deg, #c8a050 50%, #0000 50%); }
+.note-text { font-size: min(7.4vmin, 84px); font-weight: 900; color: #4a2a0a; letter-spacing: .04em; transform: rotate(-3deg); text-shadow: 1px 1px 0 #fff6d088; font-family: "Comic Sans MS", "Segoe Print", cursive, sans-serif; white-space: nowrap; }
+.note-fire { position: absolute; left: -4%; right: -4%; height: 16%; bottom: calc(var(--burn) - 8%); opacity: 0;
+  background: radial-gradient(ellipse at 20% 100%, #ffe27a, #ff8a1a 40%, #e8461c00 70%), radial-gradient(ellipse at 55% 100%, #fff0a0, #ff7a1a 45%, #e8461c00 72%), radial-gradient(ellipse at 85% 100%, #ffe27a, #ff8a1a 40%, #e8461c00 70%);
+  filter: blur(1px); animation: firelick .18s steps(2) infinite; }
+@keyframes firelick { 50% { transform: scaleY(1.25) translateY(-6%); } }
+.note-paper.burning { animation: paperburn 1.7s linear forwards; }
+.note-paper.burning .note-fire { opacity: 1; }
+@keyframes paperburn { 0% { --burn: -12%; filter: none; } 25% { filter: sepia(.8) brightness(.8); } 70% { filter: sepia(1) brightness(.3); } 100% { --burn: 112%; filter: brightness(.08); } }
+.note-arrows { font-family: "Arial Black", "Segoe UI Symbol", "DejaVu Sans", sans-serif; font-weight: 900; letter-spacing: -.02em; margin-right: .12em; }
+.note-ash { position: absolute; width: 7px; height: 5px; background: #1a120c; border: 1px solid #3a2a20; pointer-events: none; }

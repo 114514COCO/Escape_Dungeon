@@ -264,16 +264,33 @@ def mushroom_kid():
 # 道具圖示（32x32）
 # =====================================================================
 def icon_slow():
+    """慢走：V1.13 改為龜殼（32x32）。綠色圓頂殼、六角形殼片、米白色殼緣、左上的高光。"""
     im = Img(32, 32)
-    im.poly([(10, 4), (20, 4), (21, 17), (9, 17)], BROWN)                        # 靴筒
-    im.rect(9, 4, 21, 7, ("#e8d6a0", "#cdb36a", "#8c7430"), edge="auto")         # 靴口翻邊
-    im.poly([(9, 16), (21, 16), (27, 21), (28, 26), (7, 26)], BROWN)             # 靴身
-    im.rect(7, 24, 29, 28, ("#7a7a88", "#51515f", "#2c2c38"))                    # 鞋底
-    for y in (10, 13):
-        im.rect(12, y, 18, y + 1, YELLOW, edge=None)
-    im.rect(4, 12, 8, 13, TEAL, edge=None)                                        # 慢速線
-    im.rect(2, 16, 7, 17, TEAL, edge=None)
-    im.rect(4, 20, 8, 21, TEAL, edge=None)
+    m = _sphere_mask(im, [(16, 18, 12.5)])
+    m = {k: v for k, v in m.items() if k[1] <= 21}                                  # 上半圓頂
+    _paint_shaded(im, m, ["#0e4a1c", "#167a2c", "#22a03a", "#46c85a", "#9af0a0"], outline="#0a2a10")
+    # 殼片：中央一個六角形＋周圍一圈（深色縫）
+    seam = "#0c3a16"
+    hexs = [(16, 13), (9, 17), (23, 17), (12, 9), (20, 9)]
+    for (hx, hy) in hexs:
+        pts = [(hx + 4.2 * math.cos(math.radians(a)), hy + 3.6 * math.sin(math.radians(a))) for a in range(0, 360, 60)]
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+            n = int(max(abs(x1 - x0), abs(y1 - y0))) + 1
+            for k in range(n + 1):
+                t = k / max(1, n)
+                x, y = round(x0 + (x1 - x0) * t), round(y0 + (y1 - y0) * t)
+                if (x, y) in m:
+                    im.put(x, y, seam)
+    # 米白色殼緣（下緣一圈）
+    im.rect(3, 20, 29, 24, ("#fff8e0", "#ead8a8", "#a8925a"))
+    for x in range(5, 28, 4):
+        im.put(x, 22, "#c8b07a")
+    # 高光
+    for (x, y) in [(10, 8), (11, 7), (12, 7), (9, 9), (13, 6), (14, 6)]:
+        im.put(x, y, "#e8ffe8")
+    # 慢速線
+    im.rect(0, 12, 3, 13, TEAL, edge=None)
+    im.rect(0, 16, 2, 17, TEAL, edge=None)
     im.outline()
     return im
 
@@ -1172,6 +1189,21 @@ def torch_sheet():
         for (sx, sy) in sparks[f]:
             im.put(ox + sx, sy, "#ffe27a")
     im.outline()
+    return im
+
+
+def secret_note():
+    """V1.13：球蓋姆拋出的泛黃小紙條（24x18）：捲起的角、潦草的字跡、污漬。"""
+    im = Img(24, 18)
+    im.poly([(1, 2), (21, 0), (23, 15), (2, 17)], ("#fff4c8", "#f0dc96", "#c8a860"), edge="#7a5a22")
+    for (y, x0, x1) in [(5, 4, 17), (8, 4, 19), (11, 5, 14)]:
+        for x in range(x0, x1):
+            if (x * 3 + y) % 5:
+                im.put(x, y + (1 if x % 4 == 0 else 0), "#5a3a1a")       # 潦草的字
+    im.poly([(18, 12), (22, 12), (21, 16)], ("#e8d088", "#c8a860", "#8a6a2a"), edge="#7a5a22")   # 捲起的角
+    for (x, y) in [(6, 14), (7, 14), (7, 13), (15, 3)]:
+        im.put(x, y, "#c8a050")                                            # 污漬
+    im.outline("#4a3010")
     return im
 
 
@@ -2187,6 +2219,7 @@ def build():
     for f in range(4):
         data["scene"][f"coin_{f}"] = coin(f)
     data["scene"]["skull_sign"] = skull_sign()
+    data["scene"]["note"] = secret_note()
     data["scene"]["ground_top"] = ground_top()
     data["scene"]["ground_fill"] = ground_fill()
     data["scene"]["cloud"] = cloud()

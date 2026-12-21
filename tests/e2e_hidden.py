@@ -270,25 +270,25 @@ def suite(page):
     check("輸入錯誤的序列：沒有任何效果", g.players[0]["energy"] == 0 and sum(g.players[0]["items"].values()) == 3)
     body = page.inner_text("body")
     check("彩蛋預設完全隱藏（畫面上沒有任何提示文字）", "上上下下" not in body and "↑↓" not in body and "開發者" not in body)
-    for k in ["ArrowUp", "ArrowDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "a", "b", "a", "b"]:
+    for k in C.CHEAT_KEYS:
         page.keyboard.press(k)
     page.wait_for_selector("#modal:not([hidden]) .modal-opt")
     check("輸入正確序列：跳出作弊選單（a／b／c 三個選項）", page.locator("#modal-options .modal-opt").count() == 3 and "a." in page.inner_text("#modal-options"))
     page.click("#modal-options .modal-opt:nth-child(1)")
     page.wait_for_function("window.__escape.S.state.players[0].energy >= 20", timeout=10000)
     C.wait_idle(page)
-    check("輪到自己時輸入 ↑↓↑↓←→←→abab：所有道具各 +5、能量 +20",
+    check("輪到自己時輸入 ↑↑↓↓←→←→BA：所有道具各 +5、能量 +20",
           g.players[0]["energy"] == 20 and g.players[0]["items"] == {"slow_walk": 6, "regret": 6, "knockback": 6, "rich_risk": 5, "sigh_wall": 5, "swap": 5}, g.players[0]["items"])
     check("其他玩家不受影響", g.players[1]["energy"] == 0 and g.players[1]["items"]["swap"] == 0)
     C.roll(page)
-    for k in ["ArrowUp", "ArrowDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "a", "b", "a", "b"]:
+    for k in C.CHEAT_KEYS:
         page.keyboard.press(k)
     page.wait_for_selector("#modal:not([hidden]) .modal-opt")
     page.click("#modal-options .modal-opt:nth-child(1)")
     page.wait_for_function("window.__escape.S.state.players[0].energy >= 40", timeout=10000)
     check("擲骰後（道具階段）也可使用，可疊加", g.players[0]["energy"] == 40)
     page.click("#btn-move", force=True); C.wait_idle(page)
-    for k in ["ArrowUp", "ArrowDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "a", "b", "a", "b"]:
+    for k in C.CHEAT_KEYS:
         page.keyboard.press(k)
     page.wait_for_timeout(500)
     check("不是行動階段（回合結果全圖）時輸入無效（不跳選單）", g.players[0]["energy"] == 40 and g.phase == "turn_end" and not C.shown(page, "#modal"))

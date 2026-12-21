@@ -18,8 +18,8 @@ check = C.check
 SHOTS = C.SHOTS
 
 
-def seen(page):
-    return page.evaluate("localStorage.getItem('escape_intro_seen')")
+def skip_intro_for_rest(page):
+    page.evaluate("localStorage.setItem('escape_skip_intro', '1')")     # 之後的步驟直接進主畫面（測試專用開關）
 
 
 def active(page):
@@ -34,22 +34,25 @@ def suite(page):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    # ---------- 1. 第一次進入：播放開場動畫 ----------
+    # ---------- 1. 開啟網頁：播放開場動畫 ----------
+    page.goto(C.URL)
+    page.evaluate("localStorage.removeItem('escape_skip_intro'); localStorage.setItem('escape_intro_seen', '1')")   # 舊版留下的「已看過」不能讓開場被略過
     page.goto(C.URL)
     page.wait_for_function("window.World && World.isIntro()", timeout=8000)
-    check("第一次進入：先播放開場動畫（在連貫世界裡），不是直接顯示主選單",
+    check("開啟網頁：先播放開場動畫（在連貫世界裡），不是直接顯示主選單（即使有舊版的「已看過」紀錄）",
           active(page) == "screen-world" and page.locator("#world-stage .wactor").count() == 4 and not page.evaluate("document.querySelector('#world-menu').classList.contains('on')"))
     check("有「跳過」按鈕", page.locator("#intro-skip").is_visible())
     page.wait_for_timeout(3000)
     page.screenshot(path=f"{SHOTS}/v110_intro_run.png")
     wait_menu(page, 12000)
-    check("播完自動停在主畫面，並記錄已看過", seen(page) == "1" and page.evaluate("document.querySelector('#world-menu').classList.contains('on')"))
+    check("播完自動停在主畫面", page.evaluate("document.querySelector('#world-menu').classList.contains('on')"))
 
-    # ---------- 2. 之後不再自動播放；可以重看 ----------
+    # ---------- 2. V1.12.1：每次開啟都播放；可以重看 ----------
     page.reload()
-    page.wait_for_function("window.World && World.station() === 'menu'", timeout=5000)
-    page.wait_for_timeout(300)
-    check("看過一次後再開啟：直接進主畫面", not page.evaluate("World.isIntro()") and page.evaluate("document.querySelector('#world-menu').classList.contains('on')"))
+    page.wait_for_function("window.World && World.isIntro()", timeout=5000)
+    check("看過之後再開啟：仍然一開始就播放開場動畫", page.evaluate("World.isIntro()") and not page.evaluate("document.querySelector('#world-menu').classList.contains('on')"))
+    page.click("#intro-skip")
+    wait_menu(page)
     page.click("#btn-intro")
     page.wait_for_timeout(200)
     check("主畫面的「開場動畫」按鈕可以重看", page.evaluate("World.isIntro()") and active(page) == "screen-world")
@@ -67,11 +70,15 @@ def suite(page):
             page.keyboard.press(how)
         wait_menu(page)
         check(f"重看時按 {how}：跳過", True)
-    page.evaluate("localStorage.removeItem('escape_intro_seen')")
     page.reload(); page.wait_for_timeout(500)
     page.click("#intro-skip")
     wait_menu(page)
-    check("第一次進入就跳過：同樣記錄為已看過，之後不再播放", seen(page) == "1")
+    page.reload()
+    page.wait_for_function("window.World && World.isIntro()", timeout=5000)
+    check("跳過之後再開啟：仍然播放開場（跳過只影響這一次）", page.evaluate("World.isIntro()"))
+    page.click("#intro-skip")
+    wait_menu(page)
+    skip_intro_for_rest(page)
 
     # ---------- 4. 選角（連貫世界的選角站） ----------
     page.click("#btn-start")

@@ -8,7 +8,7 @@ from tests.e2e_common import *  # noqa: F401,F403,E402
 import tests.e2e_common as C  # noqa: E402
 
 check = C.check
-KEYS = ["ArrowUp", "ArrowDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "a", "b", "a", "b"]
+KEYS = C.CHEAT_KEYS                                     # V1.13：↑↑↓↓←→←→BA
 
 
 def open_menu(page):

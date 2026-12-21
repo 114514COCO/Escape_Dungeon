@@ -8,7 +8,7 @@
   const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
   const WHEEL_ANGLES = { slow_walk: 228, regret: 312, knockback: 0, rich_risk: 48, sigh_wall: 132, swap: 180 };   // 下方正中央留給能量條
   const WHEEL_RADIUS = 156;
-  const CHEAT_SEQ = ["arrowup", "arrowdown", "arrowup", "arrowdown", "arrowleft", "arrowright", "arrowleft", "arrowright", "a", "b", "a", "b"];
+  const CHEAT_SEQ = ["arrowup", "arrowup", "arrowdown", "arrowdown", "arrowleft", "arrowright", "arrowleft", "arrowright", "b", "a"];   // V1.13：↑↑↓↓←→←→BA
 
   const S = {
     cfg: null, state: null, renderer: null, cam: null, busy: false, animating: false,
@@ -802,7 +802,7 @@
     } finally { S.toMenuBusy = false; }
   }
 
-  // ------------------------------------------------------------ 隱藏的開發者指令：↑↓↑↓←→←→ a b a b
+  // ------------------------------------------------------------ 隱藏的開發者指令：↑↑↓↓←→←→ B A
   function onKey(e) {
     if (!S.state || !$("screen-game").classList.contains("active") || !$("modal").hidden) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();

@@ -6,7 +6,7 @@ import sys
 import time
 
 os.environ["E2E_SHOW_CUTSCENES"] = "1"
-os.environ["E2E_SHOW_INTRO"] = "1"          # 第一段要看開場（看完後會記錄已看過，之後直接進主畫面）
+os.environ["E2E_SHOW_INTRO"] = "1"          # 第一段要看開場；看完後打開測試專用開關，之後直接進主畫面
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tests.e2e_common import *  # noqa: F401,F403,E402
 import tests.e2e_common as C  # noqa: E402
@@ -40,13 +40,14 @@ def suite(page):
 
     # ================= 1. 開場世界 =================
     skip_on(page, False)
-    page.evaluate("sessionStorage.clear(); localStorage.removeItem('escape_intro_seen')")
+    page.evaluate("sessionStorage.clear(); localStorage.removeItem('escape_skip_intro')")
     page.goto(C.URL)
     page.wait_for_function("window.World && World.isIntro()", timeout=8000)
     C.start_sampling(page, TUFT_OVER_PIT, step=60)
     page.wait_for_function("!World.isIntro() && World.station() === 'menu'", timeout=15000)
     page.wait_for_timeout(2500)                                   # 主畫面閒置一下
     S = C.stop_sampling(page)
+    page.evaluate("localStorage.setItem('escape_skip_intro', '1')")
     check("開場＋主畫面：洞打開後，前景草叢從不與大洞重疊（重疊的會淡出）", S and max(S) == 0, max(S) if S else None)
     for w, h in ((1280, 720), (1920, 1080), (3440, 1440)):
         page.set_viewport_size({"width": w, "height": h})

@@ -35,13 +35,14 @@ def suite(page):
 
     # ================= 1. 開場結束：球蓋姆不瞬移 =================
     page.goto(C.URL)
-    page.evaluate("sessionStorage.clear(); localStorage.removeItem('escape_intro_seen')")
+    page.evaluate("sessionStorage.clear(); localStorage.removeItem('escape_skip_intro')")
     page.goto(C.URL)
     page.wait_for_function("window.World && World.isIntro()", timeout=8000)
     page.evaluate("""window.__lak = []; (function f() { const i = World.info(); if (i.lakitu) window.__lak.push([performance.now(), i.lakitu.x, i.lakitu.y, i.introRunning]); if (window.__lak.length < 3000) requestAnimationFrame(f); })()""")
     page.wait_for_function("!World.isIntro() && World.station() === 'menu'", timeout=15000)
     page.wait_for_timeout(800)
     L = page.evaluate("window.__lak")
+    page.evaluate("localStorage.setItem('escape_skip_intro', '1')")       # 之後直接進主畫面（測試專用開關）
     end = next((i for i, x in enumerate(L) if not x[3]), None)
     win = L[max(0, (end or 0) - 40): (end or 0) + 30]               # 開場最後約 0.7 秒到主畫面之後
     jumps = [((b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2) ** 0.5 for a, b in zip(win, win[1:])]

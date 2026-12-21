@@ -47,7 +47,7 @@ def fresh_intro(page, size=None):
     if size:
         page.set_viewport_size(size)
     page.goto(C.URL)
-    page.evaluate("localStorage.removeItem('escape_intro_seen'); sessionStorage.clear()")
+    page.evaluate("localStorage.removeItem('escape_skip_intro'); sessionStorage.clear()")
     page.goto(C.URL)
     page.wait_for_function("window.World && World.isIntro()", timeout=10000)
 
@@ -110,7 +110,7 @@ def suite(page):
           ref["station"] == "menu" and ref["holeOpen"] and page.evaluate("!!document.querySelector('#world-title.in') && !!document.querySelector('#world-menu.on')"))
     edge = page.evaluate("World.ORDER.map((c, i) => World.EDGE(i))")
     check("主畫面：四個角色站在洞邊", all(abs(a["x"] - e) < 1 for a, e in zip(ref["actors"], edge)) and all(a["x"] < page.evaluate("World.HOLE0") for a in ref["actors"]))
-    check("開場看完後記錄 escape_intro_seen", page.evaluate("localStorage.getItem('escape_intro_seen')") == "1")
+    # V1.12.1：開場每次開啟都播放，不再記錄「已看過」
     page.screenshot(path=f"{DOCS}/v110_menu.png")
 
     # ================= 2. 主畫面閒置：標題與按鈕不晃，角色有小動作 =================
@@ -145,8 +145,11 @@ def suite(page):
             and rects(page, ["#world-title"]) == title_rect                    # 標題直接定格在最後位置（不重播掉落）
         check(f"跳過開場（{how}）：直接到主畫面，畫面與播完相同", ok, f"{got['camT']} vs {ref['camT']}")
     page.reload()
-    page.wait_for_function("window.World && World.station() === 'menu'", timeout=8000)
-    check("看過開場後重新整理：直接進主畫面、不再自動播放", not page.evaluate("World.isIntro()"))
+    page.wait_for_function("window.World && World.isIntro()", timeout=8000)
+    check("重新整理：一開始就再播一次開場動畫（V1.12.1）", page.evaluate("World.isIntro()"))
+    page.keyboard.press("Escape")
+    page.wait_for_function("!World.isIntro() && World.station() === 'menu'", timeout=4000)
+    page.evaluate("localStorage.setItem('escape_skip_intro', '1')")       # 之後的步驟直接進主畫面（測試專用開關）
 
     # ================= 4. 開始遊戲：洞邊崩落、角色退到站位 =================
     page.evaluate(WATCH.replace("if (F.beats.end === undefined || F.keep)", "if (true)"))

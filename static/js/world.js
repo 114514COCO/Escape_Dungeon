@@ -225,10 +225,13 @@
       a.el.setAttribute("role", "button");
       a.el.addEventListener("click", (e) => { if (station !== "select") return; e.stopPropagation(); if (handlers.onPick) handlers.onPick(c); });
     });
-    // 球蓋姆
+    // 球蓋姆（V1.13：主畫面時游標停在他身上會問你要不要聽小趣聞，點他會說故事並拋出秘技紙條）
     lak = div("wlakitu", main);
     lak.appendChild(Sprites.img("fx", "lakitu"));
     lak.style.display = "none";
+    lak.addEventListener("mouseenter", () => lakHover(true));
+    lak.addEventListener("mouseleave", () => lakHover(false));
+    lak.addEventListener("click", (e) => { if (!lakReady()) return; e.stopPropagation(); lakituEgg(); });
     // ？方塊：選人數（在站位上方）
     countBlocks = {};
     [[2, STATION(3)], [3, STATION(2)], [4, STATION(1)]].forEach(([n, x]) => {
@@ -560,7 +563,7 @@
     tick();
   }
   function stopIdle() { clearTimeout(idleTimer); idleTimer = null; if (runner && !introRunning) runner.dead = true; }
-  function stopAll() { stopIdle(); if (runner) runner.dead = true; }
+  function stopAll() { stopIdle(); if (runner) runner.dead = true; if (typeof lakHover === "function") lakHover(false); }
 
   // -------------------------------------------------------------- 主畫面 → 選人數
   async function toCount() {
@@ -879,11 +882,157 @@
     ORDER.forEach((c) => actors[c].el.classList.remove("taken", "front", "gone", "picking", "falling-in"));
     layers.props.bonk.classList.remove("shown");
   }
+  // -------------------------------------------------------------- V1.13 彩蛋：球蓋姆的小趣聞與秘技紙條
+  const NOTE_KEY = "escape_lakitu_note";                  // "" 還沒聽過／"missed" 沒接到／"caught" 接到了（存在瀏覽器裡：機會只有一次）
+  const noteState = () => { try { return localStorage.getItem(NOTE_KEY) || ""; } catch (e) { return ""; } };
+  const setNoteState = (v) => { try { localStorage.setItem(NOTE_KEY, v); } catch (e) { /* 隱私模式：只在這次有效 */ } };
+  const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const EGG_LINES = [
+    "傳說中，蘑菇王國曾有過一位狡詐的傢伙",
+    "他無所不騙，遊說公主下令出兵庫巴一族，自己當起了軍火商...",
+    "他還騙了任天堂工作人員，要讓他獲得一條秘技，想當上帝",
+    "他被科樂美隔空制裁了，卻留下了一堆史山代碼",
+    "或許成仙的秘訣還沒失傳呢！",
+    "機會是自己爭取的，試著接住這張紙條吧！",
+  ];
+  let egg = false, hoverBub = null, eggNote = null;
+  /** 標題已經出現、還在主畫面（不是開場中、也還沒進入選人數／選角）時，球蓋姆才理你。 */
+  function lakReady() { return station === "menu" && !introRunning && !egg && titleEl.classList.contains("in") && lak.style.display !== "none"; }
+  function talk(text, cls) {
+    const b = div("wtalk" + (cls ? " " + cls : ""), layers.main.el, { left: (LAK_MENU.x - 64) + "px", top: (LAK_MENU.y - 58) + "px" });
+    b.textContent = text;
+    return b;
+  }
+  function lakHover(on) {
+    if (on && lakReady()) { if (!hoverBub) hoverBub = talk("想聽我說個小趣聞嗎？", "hover"); }
+    else if (hoverBub) { hoverBub.remove(); hoverBub = null; }
+  }
+  /** 等玩家點一下（畫面任何地方，或 Enter／空白鍵）才繼續。 */
+  function waitAdvance() {
+    return new Promise((res) => {
+      setTimeout(() => {
+        const done = (e) => {
+          if (e.type === "keydown" && !["Enter", " "].includes(e.key)) return;
+          e.preventDefault(); e.stopPropagation();
+          document.removeEventListener("pointerdown", done, true); document.removeEventListener("keydown", done, true);
+          res();
+        };
+        document.addEventListener("pointerdown", done, true); document.addEventListener("keydown", done, true);
+      }, 180);
+    });
+  }
+  async function lakituEgg() {
+    if (!lakReady()) return;
+    egg = true; lakHover(false); stopIdle();
+    station = "egg"; showUi("none");
+    titleEl.classList.add("egg-hide");
+    const st = noteState();
+    try {
+      setCam(LAK_MENU.x - 170, 1.8, LAK_MENU.y - 10, 3);              // 鏡頭先拉近到球蓋姆身上
+      await realSleep(650);
+      const lines = st === "missed" ? ["可惜了可惜了，我已經盡到告知義務了！"] : (st === "caught" ? ["好好發揮這個能力吧"] : EGG_LINES);
+      for (const t of lines) { const b = talk(t, "story"); await waitAdvance(); b.remove(); }
+      setCam(2380, CAM.menu, CAMY.menu, 3);                              // 拉回主畫面
+      await realSleep(st ? 450 : 700);
+      if (!st) await throwNote();
+    } finally {
+      titleEl.classList.remove("egg-hide");
+      station = "menu"; showUi("menu");
+      egg = false;
+      startIdle();
+    }
+  }
+  /** 球蓋姆拋出泛黃的小紙條，在畫面裡朝隨機方向快速亂飛；7 秒內點到就接住，否則漂走。 */
+  async function throwNote() {
+    lak.firstChild.animate([{ transform: "translateY(0) rotate(0)" }, { transform: "translateY(-16px) rotate(-12deg)" }, { transform: "translateY(0) rotate(0)" }], { duration: 320 });
+    const n = (eggNote = div("wnote", layers.main.el));
+    n.appendChild(Sprites.img("scene", "note"));
+    let x = LAK_MENU.x - 50, y = LAK_MENU.y + 20, ang = Math.PI * (0.65 + Math.random() * 0.6), sp = 560, turn = 0, rot = 0, last = performance.now();
+    const bounds = () => {
+      const hw = vw / 2 / camT.z, hh = H / 2 / camT.z;
+      return { x0: camT.x - hw + 60, x1: camT.x + hw - 60, y0: camT.y - hh + 60, y1: camT.y + hh - 70 };
+    };
+    const place = () => { n.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) rotate(${rot.toFixed(1)}deg)`; };
+    place();
+    const result = await new Promise((res) => {
+      let over = false;
+      const t0 = performance.now();
+      n.addEventListener("pointerdown", (e) => { if (over) return; e.stopPropagation(); over = true; res("caught"); });
+      const step = (now) => {
+        if (over) return;
+        const dt = Math.min(0.05, (now - last) / 1000); last = now;
+        turn -= dt;
+        if (turn <= 0) { ang = Math.random() * Math.PI * 2; sp = 460 + Math.random() * 300; turn = 0.25 + Math.random() * 0.35; }   // 隨時換一個隨機方向
+        x += Math.cos(ang) * sp * dt; y += Math.sin(ang) * sp * dt;
+        const b = bounds();
+        if (x < b.x0) { x = b.x0; ang = Math.PI - ang; } if (x > b.x1) { x = b.x1; ang = Math.PI - ang; }
+        if (y < b.y0) { y = b.y0; ang = -ang; } if (y > b.y1) { y = b.y1; ang = -ang; }
+        rot = Math.sin(now / 90) * 18;
+        place();
+        if (now - t0 >= 7000) { over = true; res("missed"); return; }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+    n.dataset.x = x; n.dataset.y = y;
+    if (result === "missed") {
+      setNoteState("missed");
+      const x0 = x, y0 = y;
+      await new Promise((r) => n.animate([{ transform: n.style.transform, opacity: 1 },
+        { transform: `translate(${x0 + 700}px, ${y0 - 520}px) translate(-50%, -50%) rotate(260deg) scale(.6)`, opacity: 0 }], { duration: 1500, easing: "ease-in", fill: "forwards" }).onfinish = r);
+      n.remove(); eggNote = null;
+      return "missed";
+    }
+    setNoteState("caught");
+    await showNote(n);
+    eggNote = null;
+    return "caught";
+  }
+  /** 接到紙條：紙條飛向鏡頭、緊貼在螢幕中央；再點一下就自燃燒成焦炭消失。 */
+  async function showNote(n) {
+    const r = n.getBoundingClientRect();
+    n.remove();
+    const ov = document.createElement("div");
+    ov.id = "note-overlay";
+    const paper = document.createElement("div");
+    paper.className = "note-paper";
+    paper.innerHTML = `<div class="note-text"><span class="note-arrows">↑↑↓↓←→←→</span>BA</div><div class="note-fire"></div>`;
+    ov.appendChild(paper);
+    document.getElementById("screen-world").appendChild(ov);
+    const pr = paper.getBoundingClientRect();
+    const s0 = r.width / pr.width;
+    const dx = (r.left + r.width / 2) - (pr.left + pr.width / 2), dy = (r.top + r.height / 2) - (pr.top + pr.height / 2);
+    await new Promise((res) => paper.animate([
+      { transform: `translate(${dx}px, ${dy}px) scale(${s0}) rotate(-20deg)` },
+      { transform: `translate(${dx * 0.4}px, ${dy * 0.4 - 40}px) scale(${s0 * 3}) rotate(10deg)`, offset: 0.45 },
+      { transform: "translate(0, 0) scale(1.08) rotate(-2deg)", offset: 0.85 },
+      { transform: "translate(0, 0) scale(1) rotate(-2deg)" }], { duration: 900, easing: "ease-out" }).onfinish = res);
+    paper.classList.add("shown");
+    await waitAdvance();
+    paper.classList.add("burning");                                   // 自燃：由下往上燒掉、變黑、掉下焦炭
+    const pr2 = paper.getBoundingClientRect();
+    for (let i = 0; i < 36; i++) {
+      setTimeout(() => {
+        const a = document.createElement("i");
+        a.className = "note-ash";
+        const k = i / 36;
+        a.style.left = (pr2.left + Math.random() * pr2.width) + "px";
+        a.style.top = (pr2.bottom - k * pr2.height) + "px";
+        ov.appendChild(a);
+        a.animate([{ transform: "translate(0, 0) rotate(0)", opacity: 1 }, { transform: `translate(${(Math.random() - 0.5) * 80}px, ${160 + Math.random() * 160}px) rotate(${Math.random() * 360}deg)`, opacity: 0 }],
+          { duration: 900 + Math.random() * 500, easing: "ease-in", fill: "forwards" });
+      }, i * 42);
+    }
+    await realSleep(1900);
+    ov.remove();
+  }
+
   function info() {
     return {
       station, cam: { ...cam }, camT: { ...camT }, holeOpen, introRunning,
       actors: ORDER.map((c) => ({ c, x: actors[c].x, y: actors[c].y, hidden: !!actors[c].hidden, rot: actors[c].rot, gone: gone.has(c), badge: badges[c] ? badges[c].textContent : null })),
       lakitu: lak.style.display === "none" ? null : { x: +lak.dataset.x, y: +lak.dataset.y },
+      egg, note: noteState(), noteFlying: !!(eggNote && eggNote.isConnected),
     };
   }
 

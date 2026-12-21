@@ -22,6 +22,9 @@ URL = f"http://127.0.0.1:{PORT}/"
 SHOTS = os.environ.get("SHOTS", "/tmp/shots")
 os.makedirs(SHOTS, exist_ok=True)
 
+CHEAT_KEYS = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"]   # V1.13：↑↑↓↓←→←→BA
+OLD_CHEAT_KEYS = ["ArrowUp", "ArrowDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "a", "b", "a", "b"]
+
 results = []
 console_problems = []
 
@@ -169,7 +172,7 @@ def run_suite(name, fn):
         browser = p.chromium.launch()
         ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
         if not os.environ.get("E2E_SHOW_INTRO"):
-            ctx.add_init_script("try { localStorage.setItem('escape_intro_seen', '1'); } catch (e) {}")    # 其他測試略過開場動畫
+            ctx.add_init_script("try { localStorage.setItem('escape_skip_intro', '1'); } catch (e) {}")    # 其他測試略過開場動畫（測試專用開關）
         if not os.environ.get("E2E_SHOW_CUTSCENES"):
             ctx.add_init_script("try { localStorage.setItem('escape_skip_cutscenes', '1'); } catch (e) {}")  # 其他測試略過選角過場／轉場／水管進場／結局動畫
         page = ctx.new_page()
