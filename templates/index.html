@@ -133,6 +133,15 @@
     </div>
   </div>
 
+  <!-- V1.15：聲音設定（左下角的喇叭；按 M 也可以靜音） -->
+  <button id="audio-btn" class="audio-btn" type="button" aria-label="聲音設定" title="聲音設定（M 靜音）"><span class="spk"></span></button>
+  <div id="audio-panel" class="audio-panel" hidden>
+    <h4>聲音</h4>
+    <label>音樂 <input type="range" min="0" max="100" data-k="music"></label>
+    <label>音效 <input type="range" min="0" max="100" data-k="sfx"></label>
+    <label>環境 <input type="range" min="0" max="100" data-k="amb"></label>
+    <label class="mute"><input type="checkbox" data-k="muted"> 靜音（M）</label>
+  </div>
   <div id="held-tip" class="held-tip" hidden></div>
   <div id="banners" class="banners" aria-live="polite"></div>
   <div id="toasts" class="toasts" aria-live="assertive"></div>
@@ -143,6 +152,7 @@
   並註冊 BoardRenderers["3d"]；棋盤格編號、移動路線、傳送點全部來自 /api/config 的 layout，
   不需要改動遊戲邏輯。
 -->
+<script src="{{ url_for('static', filename='js/audio.js') }}"></script>
 <script src="{{ url_for('static', filename='js/api.js') }}"></script>
 <script src="{{ url_for('static', filename='js/sprites.js') }}"></script>
 <script src="{{ url_for('static', filename='js/camera.js') }}"></script>

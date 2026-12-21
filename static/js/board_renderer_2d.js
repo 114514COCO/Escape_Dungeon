@@ -39,6 +39,7 @@
   }
   const LAKITU_TIP = { dx: -5.46, dy: -4.61 };   // 球蓋姆圖（56x48，寬 12cqw）中心 → 釣竿頂端的位移（cqw）
   const BUBBLE = { red: "媽媽咪呀！", green: "哇啊啊啊！", pink: "救命！", yellow: "嗷！" };   // 掉進管道時的台詞（yellow 為高音）
+  const TALK_F = { red: 470, green: 560, pink: 760, yellow: 980 };    // V1.15：各角色說話「嗶嗶」聲的音高
 
   function el(tag, cls, parent) {
     const e = document.createElement(tag);
@@ -647,6 +648,7 @@
       this.root.classList.add("quake");
       this.camShake(ms, amp, { env: "hold", hz: 26 });
       this.fxDebris(Object.assign({ spread: ms * 0.7 }, debris || {}));
+      Sound.sfx("rumble", { dur: ms / 1000 + 0.3, v: 0.7 }); Sound.sfx("debris", { n: 10, dur: ms / 1000 });   // V1.15
       await sleep(ms);
       this.root.classList.remove("quake");
     }
@@ -745,13 +747,16 @@
         if (node.climb) {                                    // 爬梯子：垂直移動 + 攀爬動作（V1.14：手腳輪流 4 幀，持續循環）
           this.setPose(pid, String(f++ % 4));
           this.layoutPieces();
-          const cyc = setInterval(() => this.setPose(pid, String(f++ % 4)), 105);
+          Sound.sfx("ladder", { pitch: 1 + (f % 4) * 0.05 });
+          const cyc = setInterval(() => { this.setPose(pid, String(f++ % 4)); if (f % 2) Sound.sfx("ladder", { pitch: 1 + (f % 4) * 0.05 }); }, 105);
           await sleep(dt * 1.7);
           clearInterval(cyc);
         } else {
           this.setPose(pid, "w" + (g++ % 2), dx < 0);        // 左右走路：朝移動方向，向左＝鏡像
           this.layoutPieces();
           this.hop(d, dt);                                   // 一格一格跳
+          Sound.sfx("hop", { pitch: 0.95 + (g % 2) * 0.1 });
+          setTimeout(() => Sound.sfx("step", { pitch: 0.9 + Math.random() * 0.2 }), dt * 0.85);
           await sleep(dt);
         }
         prev = node;
@@ -773,6 +778,7 @@
         const a = this.feet(this.cellCoord[s.from]);
         this.fxDust(a.x, a.y - 0.4, { n: 12, spread: 5 });
         this.shake("small");
+        Sound.sfx("bump"); Sound.sfx("skid", { dur: 0.35 });
         await this.walkPath(s.player, path, 130);
         const b = this.feet(this.cellCoord[s.to]);
         this.fxDust(b.x, b.y - 0.4, { n: 6, spread: 3 });
@@ -790,13 +796,16 @@
       this.layoutPieces();
       let f = 0;
       this.setPose(pid, "0");
-      const timer = setInterval(() => this.setPose(pid, String(++f % 4)), 105);  // 攀爬動作（V1.14：4 幀）
+      Sound.sfx("sprout");
+      const timer = setInterval(() => { this.setPose(pid, String(++f % 4)); if (f % 2) Sound.sfx("vine", { pitch: 1 + (f % 12) * 0.03 }); }, 105);  // 攀爬動作（V1.14：4 幀）
       await sleep(1580);
       clearInterval(timer);
       d.classList.remove("vineclimb");
       this.setPose(pid, "stand");
       d.classList.remove("moving");
       this.hop(d, 260, 1.6);
+      Sound.sfx("jump", { pitch: 1.2 });
+      setTimeout(() => Sound.sfx("land", { v: 0.5 }), 240);
       await sleep(220);
     }
 
@@ -824,7 +833,9 @@
       d.style.transition = "none";
       const b = this.bubble(d, BUBBLE[ch] || "哇！", ch === "yellow");
       this.hop(d, 260, 2.6);
+      Sound.sfx("talk", { f: TALK_F[ch] || 520, n: 3 });
       await sleep(260);
+      Sound.sfx("pipe_in");
       if (front) front.classList.add("active");               // 管子中段蓋住角色
       d.classList.add("falling");
       const y0 = A.y;
@@ -841,6 +852,7 @@
       // 從出口（開口朝下）掉出來
       d.classList.remove("inpipe");
       d.style.top = cq(mouth);
+      Sound.sfx("pipe_out");
       await tween(300, (k) => { d.style.top = cq(mouth + (B.y - mouth) * k * k); }, EASE.lin);
       d.classList.remove("falling");
       if (front) front.classList.remove("active");
@@ -848,11 +860,13 @@
       this.fxDust(B.x, B.y - 0.4, { n: 14, spread: 5 });
       this.fxDust(B.x, B.y - 3, { n: 6, spread: 3, colors: ["#ffe066", "#ffffff"] });
       this.shake("small");
+      Sound.sfx("stun_land"); Sound.sfx("dizzy");
       d.classList.add("lying");                                 // 暈眩（頭上轉星星）
       await sleep(560);
       if (!s.stunned) {                                         // 一般情況：立刻站起來
         d.classList.remove("lying");
         this.hop(d, 240, 1.4);
+        Sound.sfx("wake");
       }                                                         // 被 POW／大蘿蔔擊倒的人：出來後繼續躺著暈
       this.pos[pid] = Object.assign({}, this.cellCoord[s.to]);
       d.style.transition = "";
@@ -872,6 +886,7 @@
         { transform: "translate(-50%, -80%) scale(1)", opacity: 0 }], { duration: 620, easing: "ease-out", fill: "forwards" }).onfinish = () => t.remove();
       this.fxDust(x + (Math.random() - 0.5) * 3, y, { n: 6, spread: 2.6, colors: ["#ffe066", "#ff9a2a", "#ffffff", "#ff5a1a"] });
       this.shake("small");
+      Sound.sfx("pipe_bonk", { pitch: 0.85 + Math.random() * 0.35 });
     }
 
     /** 走過頭：從終點方塊的最左側走出去，掉下去摔在地上，再跳回起點（之後繼續走剩下的格數）。 */
@@ -880,10 +895,11 @@
       d.classList.add("moving");
       const sprite = d.querySelector(".sprite");
       const b = this.bubble(d, "走過頭啦！", false);
+      Sound.sfx("talk", { f: TALK_F[ch] || 520, n: 5 });
       const from = this.feet(this.cellCoord[s.from]);
       // 1. 朝左走出方塊邊緣
       let w = 0;
-      const walker = setInterval(() => this.setPose(pid, "w" + (w++ % 2), true), 110);
+      const walker = setInterval(() => { this.setPose(pid, "w" + (w++ % 2), true); if (w % 2) Sound.sfx("step"); }, 110);
       d.style.transition = "left .62s linear, top .1s";
       d.style.left = cq(-4.2);
       await sleep(660);
@@ -891,6 +907,7 @@
       // 2. 墜落（從地圖最左側掉下去）
       this.setPose(pid, "stand");
       d.classList.add("falling");
+      Sound.sfx("fall_whistle");
       d.style.transition = "left .5s ease-out, top 1.05s cubic-bezier(.5,0,1,.6)";
       d.style.left = cq(-6.6);
       d.style.top = cq(this.geo.groundFeet);
@@ -901,6 +918,7 @@
       sprite.animate([{ transform: "scaleY(.5) scaleX(1.3)" }, { transform: "scaleY(1)" }], { duration: 320, easing: "ease-out" });
       this.fxDust(-6.6, this.geo.groundFeet - 0.4, { n: 16, spread: 7 });
       this.shake("small");
+      Sound.sfx("stun_land"); Sound.sfx("dizzy");
       d.classList.add("lying");
       await sleep(950);
       d.classList.remove("lying");
@@ -909,6 +927,7 @@
       const to = this.feet(this.cellCoord[s.to]);
       const x0 = -6.6, y0 = this.geo.groundFeet;
       this.fxStar(x0, y0 - 5, "!");
+      Sound.sfx("wake"); Sound.sfx("jump", { pitch: 0.9, delay: 0.1 });
       await tween(720, (k) => {
         d.style.left = cq(x0 + (to.x - x0) * k);
         d.style.top = cq(y0 + (to.y - y0) * k - Math.sin(k * Math.PI) * 9);
@@ -917,6 +936,7 @@
       d.style.transition = "";
       this.layoutPieces();
       this.fxDust(to.x, to.y - 0.4, { n: 7, spread: 3 });
+      Sound.sfx("land", { v: 0.7 });
       d.classList.remove("moving");
       await sleep(200);
     }
@@ -927,7 +947,9 @@
       this.camFocusCell(s.cell);                             // 鏡頭鎖定咚咚的目標格
       await sleep(350);
       this.makeThwomp(s.cell, owner, true);                  // 從地圖外正上方高速砸下
+      Sound.sfx("thwomp_fall");
       await sleep(290);
+      Sound.sfx("barrier");
       const c = this.cellCoord[s.cell];
       this.fxSplash(c.col * 10 + 5, c.row * 10 + 8.4);       // 地面噴濺
       this.shake("shake");
@@ -950,6 +972,7 @@
       }
       t.classList.add("bumping");
       t.style.animation = "none";
+      Sound.sfx("item_pop", { delay: 0 });
       const cx = c.col * 10 + 5, y0 = c.row * 10 + 5;
       // 角色頭頂（以畫面上的實際大小換算成 cqw）
       let head = c.row * 10 + 1;
@@ -969,8 +992,10 @@
       await sleep(120);
       // 角色起跳（跳到剛好頂到方塊）
       const jump = Math.max(1.2, head - (yUp + 2.2));
-      if (d) { this.setPose(s.player, "punch"); this.hop(d, 380, jump); }    // V1.14：跳起單手舉拳頂方塊
+      if (d) { this.setPose(s.player, "punch"); this.hop(d, 380, jump); Sound.sfx("jump"); }    // V1.14：跳起單手舉拳頂方塊
       await sleep(190);
+      Sound.sfx("bump");
+      if (s.item) Sound.sfx("pickup", { delay: 0.08 }); else Sound.sfx("coin", { delay: 0.05 });
       // 頂到：方塊往上彈、震動，噴出道具
       t.animate([{ transform: `${B} translateY(0) rotate(0)` }, { transform: `${B} translateY(${-1.4 * this.px()}px) rotate(-4deg)`, offset: 0.3 },
         { transform: `${B} translateY(0) rotate(4deg)`, offset: 0.6 }, { transform: `${B} translateX(${-0.4 * this.px()}px) rotate(-2deg)`, offset: 0.8 },
@@ -988,7 +1013,9 @@
       }
       await sleep(200);
       if (d) this.setPose(s.player, "stand");                // 落地
+      Sound.sfx("land", { v: 0.4 });
       await sleep(220);
+      Sound.sfx("block_vanish");
       // 方塊消失（縮小＋閃光）
       t.animate([{ transform: `${B} scale(1)`, opacity: 1 }, { transform: `${B} scale(1.25)`, opacity: 1, offset: 0.3 },
         { transform: `${B} scale(0)`, opacity: 0 }], { duration: 320, easing: "ease-in", fill: "forwards" }).onfinish = () => t.remove();
@@ -1008,6 +1035,7 @@
       if (!t) return;
       delete map[cell];
       const base = what === "qblock" ? "translate(-50%, -50%)" : "translate(-50%, -100%)";
+      Sound.sfx("crumble", { dur: 0.35, v: 0.6 });
       t.style.animation = "none";
       t.animate([{ transform: `${base} scale(1, 1)`, opacity: 1 },
         { transform: `${base} scale(1.5, .12)`, opacity: 1, offset: 0.35 },
@@ -1019,6 +1047,7 @@
       this.camFollow(s.player);
       const c = this.cellCoord[s.cell];
       if (!this.sproutEls[s.cell]) this.makeSprout(s.cell, true);
+      Sound.sfx("sprout");
       this.fxDust(c.col * 10 + 5, c.row * 10 + 9, { n: 8, spread: 3.5 });
       await sleep(620);
     }
@@ -1037,6 +1066,7 @@
         if (d) this.setPose(s.player, i % 2 ? "pull0" : "pull1");
         if (spr) spr.animate([{ transform: "translateX(0)" }, { transform: `translateX(${(i % 2 ? -1 : 1) * 0.25 * this.px()}px)` }, { transform: "translateX(0)" }], { duration: 160 });
         if (i % 2) this.fxDust(c.col * 10 + 5, c.row * 10 + 9.4, { n: 4, spread: 2.5 });
+        Sound.sfx("pull_tug", { pitch: 1 + i * 0.08 });
         await sleep(170);
       }
       if (d) this.setPose(s.player, "pull1");
@@ -1049,9 +1079,11 @@
       const pos = this.pos[s.player];
       const hx = pos.col * 10 + 5, hy = pos.row * 10 + 8.6 - 4.7 + 1;
       if (sp) { sp.remove(); delete this.sproutEls[s.cell]; }
+      Sound.sfx("pull_pop");
       await tween(620, (k) => { f.style.left = cq(x + (hx - x) * k); f.style.top = cq(y0 + (hy - y0) * k - Math.sin(k * Math.PI) * 4); }, EASE.out);
       f.remove();
       this.fxStar(hx, hy, "✦");
+      Sound.sfx("pickup");
       if (d) this.setPose(s.player, "stand");
       this.hop(d, 260, 1.6);
       this.camFollow(s.player);
@@ -1064,6 +1096,7 @@
       if (!h) return;
       h._leaving = true;
       h.style.animation = "none";
+      Sound.sfx("discard");
       const px = this.px();
       const a = h.animate([{ transform: "translateX(-50%) translateY(0) rotate(0)", opacity: 1 },
         { transform: `translateX(-50%) translateY(${8 * px}px) rotate(200deg)`, opacity: 0 }], { duration: 650, easing: "cubic-bezier(.5,0,1,.6)" });
@@ -1078,6 +1111,7 @@
       await sleep(700);
       d.classList.remove("lying");
       this.hop(d, 320, 2.4);
+      Sound.sfx("wake");
       await sleep(600);
       // V1.11：站起來後馬上被動爬藤蔓 → 鏡頭保持同一個特寫連續跟著他爬，不先拉遠再拉近
       if (next && next.type === "move" && next.player === s.player) { await sleep(150); return; }
@@ -1090,6 +1124,7 @@
       if (!d) return;
       this.camFollow(s.player);
       await sleep(700);
+      Sound.sfx("dizzy");
       d.animate([{ transform: "translate(-50%, -100%) translateX(0)" }, { transform: "translate(-50%, -100%) translateX(-.6cqw)" },
         { transform: "translate(-50%, -100%) translateX(.6cqw)" }, { transform: "translate(-50%, -100%) translateX(0)" }], { duration: 380 });
       await sleep(700);
@@ -1099,7 +1134,7 @@
 
     async playDoorRemove(s) {
       const t = this.doorEls[s.cell];
-      if (t) { delete this.doorEls[s.cell]; t.classList.add("fade"); setTimeout(() => t.remove(), 700); }
+      if (t) { delete this.doorEls[s.cell]; t.classList.add("fade"); setTimeout(() => t.remove(), 700); Sound.sfx("door_remove"); }
       await sleep(250);
     }
 
@@ -1113,10 +1148,13 @@
       b.style.width = cq(6);
       b.appendChild(this.sprites.img("hidden", "pow"));
       b.style.left = cq(bx); b.style.top = cq(uy - 20);
+      Sound.sfx("item_pop");
       await sleep(450);
+      Sound.sfx("thwomp_fall");
       await tween(260, (k) => { b.style.top = cq(uy - 20 + (uy - 3.2 - (uy - 20)) * k); }, EASE.in);   // 往前方砸下
       this.flash();
       this.shake("big");
+      Sound.sfx("pow"); Sound.sfx("dizzy", { delay: 0.4 });
       this.fxStar(bx, uy - 3, "POW!");
       this.fxSplash(bx, uy);
       Object.keys(this.pieces).forEach((id) => {            // 除自己以外的玩家倒地
@@ -1134,7 +1172,9 @@
         moving.push(dr);
       });
       this.layoutPieces();
+      if (moving.length) Sound.sfx("fall_whistle");
       await sleep(620);
+      if (moving.length) Sound.sfx("land");
       moving.forEach((dr) => {
         const d = this.pieces[dr.player];
         d.style.transition = "";
@@ -1156,6 +1196,7 @@
       f.appendChild(this.sprites.img("hidden", "portal"));
       f.style.left = cq(x0); f.style.top = cq(y0);
       this.camFocusEl(f);                                    // 空中的藥水：鎖定
+      Sound.sfx("radish_throw");
       await tween(760, (k) => {                              // 拋物線投擲
         f.style.left = cq(x0 + (x1 - x0) * k);
         f.style.top = cq(y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * 13);
@@ -1165,6 +1206,7 @@
       this.camFocusCell(s.cell);                             // 藥水生成傳送門：鎖定在門上
       this.fxDust(x1, y1, { n: 14, spread: 5, colors: ["#ff9ae8", "#d44ce0", "#ffd0f8", "#a028c0"] });
       this.fxStar(x1, y1 - 3, "✦");
+      Sound.sfx("potion");
       // 門的顏色＝丟藥水的玩家的角色顏色
       if (!this.doorEls[s.cell]) this.makeDoor(s.cell, s.player, true);
       await sleep(700);
@@ -1180,6 +1222,7 @@
       f.appendChild(this.sprites.img("hidden", "radish"));
       f.style.left = cq(x0); f.style.top = cq(y0);
       this.camFocusEl(f);                                    // 空中的大蘿蔔：鎖定
+      Sound.sfx("radish_throw");
       const arc = Math.max(8, Math.abs(x1 - x0) * 0.35);
       await tween(760, (k) => {                              // 拋物線砸向對方
         f.style.left = cq(x0 + (x1 - x0) * k);
@@ -1189,6 +1232,7 @@
       f.remove();
       this.camFollow(s.target);                              // 砸中：切到被砸中的對象（之後在位移結束時切回行動者）
       this.shake("small");
+      Sound.sfx("radish_hit"); Sound.sfx("dizzy", { delay: 0.25 });
       this.fxStar(x1, y1 - 1, "✦");
       this.fxDust(x1, y1 + 2.6, { n: 10, spread: 4 });
       const t = this.pieces[s.target];
@@ -1201,6 +1245,7 @@
       const pid = s.player;
       const d = this.pieces[pid];
       d.classList.add("moving", "warp");                     // 進入自己的門
+      Sound.sfx("portal");
       await sleep(360);
       const c = this.cellCoord[s.to];
       let tmp = null;
@@ -1218,6 +1263,7 @@
       await sleep(480);
       d.classList.remove("warp");                            // 從門裡走出來
       this.hop(d, 300, 2.4);
+      Sound.sfx("teleport");
       await sleep(520);
       if (tmp) { tmp.classList.add("fade"); setTimeout(() => tmp.remove(), 700); }
       d.classList.remove("moving");
@@ -1230,6 +1276,8 @@
       lak.appendChild(this.sprites.img("fx", "lakitu"));
       const line = el("div", "rod-line", this.fx), hook = el("div", "rod-hook", this.fx);
       const rig = { x: -14, y: 0, ext: 0, hung: null, lak, line, hook };
+      Sound.sfx("lakitu");                                     // V1.15：螺旋槳／雲的呼呼聲，吊在空中時持續
+      const hum = setInterval(() => Sound.sfx("lakitu"), 1000);
       rig.draw = () => {
         lak.style.left = cq(rig.x - LAKITU_TIP.dx); lak.style.top = cq(rig.y - LAKITU_TIP.dy);
         line.style.left = (rig.x * px) + "px"; line.style.top = (rig.y * px) + "px";       // 釣線從竿頂垂直往下
@@ -1239,7 +1287,7 @@
         line.style.visibility = hook.style.visibility = rig.ext > 0.05 ? "visible" : "hidden";
         if (rig.hung) { rig.hung.style.left = cq(rig.x); rig.hung.style.top = cq(rig.y + rig.ext + 5.6); }
       };
-      rig.remove = () => { [lak, line, hook].forEach((e) => e.remove()); };
+      rig.remove = () => { clearInterval(hum); [lak, line, hook].forEach((e) => e.remove()); };
       return rig;
     }
     async rigFly(rig, x, y, ms, ease) {
@@ -1258,14 +1306,17 @@
       d.style.transition = "none";
       await this.rigFly(rig, A.x, Math.min(rig.y, hi), Math.abs(rig.x - A.x) * 22 / sp, EASE.out);
       await this.rigFly(rig, A.x, hover(A), 420 / sp);                  // 往下降到格子上方
+      Sound.sfx("ladder", { pitch: 0.7 });
       await tween(260 / sp, (k) => { rig.ext = LINE * k; rig.draw(); }, EASE.out);   // 放下釣線勾住
       rig.hung = d; d.classList.add("hung");
+      Sound.sfx("hop", { pitch: 1.3 });
       await this.rigFly(rig, A.x, hi, 520 / sp);                        // 往上把人吊起
       await this.rigFly(rig, B.x, hi, Math.max(300, Math.hypot(B.x - A.x, 0) * 18) / sp);
       await this.rigFly(rig, B.x, hover(B), 520 / sp);                  // 降到目的格上方，把人放下
       rig.hung = null; d.classList.remove("hung");
       d.style.left = cq(B.x); d.style.top = cq(B.y);
       this.hop(d, 220, 1.4);
+      Sound.sfx("land", { v: 0.5 });
       this.fxDust(B.x, B.y - 0.4, { n: 6, spread: 3 });
       await tween(220 / sp, (k) => { rig.ext = LINE * (1 - k); rig.draw(); }, EASE.in);
       rig.ext = 0;
@@ -1283,6 +1334,7 @@
       const rig = this.lakituRig();
       const A0 = this.feet(this.cellCoord[mA.from]), B0 = this.feet(this.cellCoord[mB.from]);
       rig.x = -14; rig.y = Math.min(A0.y, B0.y) - 24; rig.draw();
+      Sound.sfx("swap");
       try {
         await this.rigTransport(rig, mA.player, mA.from, mA.to, 1.7);
         await this.rigTransport(rig, mB.player, mB.from, mB.to, 1.7);
@@ -1301,6 +1353,7 @@
       const rig = this.lakituRig();
       const A0 = this.feet(this.cellCoord[s.from]), A1 = this.feet(this.cellCoord[s.to]);
       rig.x = -14; rig.y = Math.min(A0.y, A1.y) - 24; rig.draw();
+      Sound.sfx("teleport");
       try {
         await this.rigTransport(rig, s.player, s.from, s.to, 1);
         await this.rigFly(rig, 118, rig.y, 700, EASE.in);
@@ -1328,8 +1381,10 @@
       const setPipe = (yMouth) => { pipe.style.top = cq(yMouth - 40); };
       setPipe(-40);
       await sleep(250);
+      Sound.sfx("whoosh");
       await tween(700, (k) => setPipe(-40 + (MOUTH + 40) * k), EASE.out);
       this.shake("small");
+      Sound.sfx("bump");
       await sleep(250);
       const n = ids.length;
       const landX = (i) => PX - ((n - 1) / 2 - i) * 2.4;
@@ -1343,7 +1398,9 @@
         d.classList.remove("offstage");
         const x0 = PX, y0 = MOUTH - 0.6, x1 = landX(i), y1 = this.geo.groundFeet;   // 從管子「裡面」開始掉（水管在角色前面）
         d.style.left = cq(x0); d.style.top = cq(y0);
+        Sound.sfx("pipe_out");
         await tween(820, (k) => { d.style.left = cq(x0 + (x1 - x0) * k); d.style.top = cq(y0 + (y1 - y0) * k * k); }, null);
+        Sound.sfx("stun_land");
         d.classList.remove("falling");
         sprite.animate([{ transform: "scaleY(.5) scaleX(1.3)" }, { transform: "scaleY(1)" }], { duration: 320, easing: "ease-out" });
         this.fxDust(x1, y1 - 0.4, { n: 12, spread: 5 });
@@ -1355,6 +1412,7 @@
       await this.quakeWithDebris(950, 1.6, { sky: 18, tiles: 14 });
       // 收回水管
       tween(600, (k) => setPipe(MOUTH - (MOUTH + 40) * k), EASE.in).then(() => pipe.remove());
+      Sound.sfx("whoosh");
       // 爬起來，走到起點再跳上去
       const to = this.feet(this.cellCoord[1]);
       await Promise.all(ids.map((id, i) => (async () => {
@@ -1363,18 +1421,21 @@
         if (!d) return;
         d.classList.remove("lying");
         this.hop(d, 260, 1.4);
+        Sound.sfx("wake");
         await sleep(300);
         const x0 = landX(i), y0 = this.geo.groundFeet, xw = to.x - 3.2;
         let w = 0;
-        const walker = setInterval(() => this.setPose(id, "w" + (w++ % 2), false), 110);
+        const walker = setInterval(() => { this.setPose(id, "w" + (w++ % 2), false); if (w % 2) Sound.sfx("step"); }, 110);
         await tween(Math.max(300, (xw - x0) * 75), (k) => { d.style.left = cq(x0 + (xw - x0) * k); }, null);
         clearInterval(walker);
         this.setPose(id, "stand");
+        Sound.sfx("jump");
         await tween(480, (k) => {
           d.style.left = cq(xw + (to.x - xw) * k);
           d.style.top = cq(y0 + (to.y - y0) * k - Math.sin(k * Math.PI) * 4);
         }, EASE.inout);
         this.fxDust(to.x, to.y - 0.4, { n: 6, spread: 3 });
+        Sound.sfx("land", { v: 0.5 });
         d.classList.remove("moving");
         d.style.transition = "";
       })()));
@@ -1394,10 +1455,12 @@
       if (wd) {
         const from = this.feet(this.cellCoord[40]);
         const b = this.bubble(wd, "我先走啦～", false);
+        Sound.sfx("talk", { f: TALK_F[this.characters[win]] || 520, n: 5 });
+        Sound.sfx("climb_out");
         wd.classList.add("moving");
         wd.style.transition = "none";
         let f = 0;
-        const climber = setInterval(() => this.setPose(win, String(f++ % 4)), 110);   // V1.14：4 幀攀爬
+        const climber = setInterval(() => { this.setPose(win, String(f++ % 4)); if (f % 2) Sound.sfx("vine", { pitch: 1 + (f % 16) * 0.025 }); }, 110);   // V1.14：4 幀攀爬
         wd.style.left = cq(from.x - 2);
         await tween(2200, (k) => { wd.style.top = cq(from.y - k * 50); }, EASE.in);
         clearInterval(climber);
@@ -1418,6 +1481,7 @@
         d.classList.add("moving");
         d.style.transition = "none";
         this.fxStar(c.x, c.y - 8, "!");
+        Sound.sfx("jump", { pitch: 1.3 });
         const x0 = parseFloat(d.style.left) || c.x;
         await tween(320, (k) => { d.style.left = cq(x0 + dir * 4.4 * k); d.style.top = cq(c.y - Math.sin(k * Math.PI) * 3); }, EASE.out);
         p._dodgeX = x0 + dir * 4.4;
@@ -1426,6 +1490,8 @@
       const alarms = others.map((p) => this.pieces[p.id]).filter(Boolean).map((d) => this.bubble(d, "！", false));
       alarms.forEach((b) => b.el.classList.add("alarm"));
       this.root.classList.add("quake");
+      Sound.music("tension", { fade: 0.3 });                                    // V1.15：天搖地動 → 緊張的曲子
+      Sound.sfx("rumble", { dur: 1.5 }); Sound.sfx("debris", { n: 14, dur: 1.3 });
       this.camShake(1400, 1.8, { env: "hold", hz: 28 });                      // V1.11：地圖晃動之外，鏡頭也一起晃
       this.fxDebris({ sky: 22, tiles: 18, spread: 1000 });                      // 天上與方塊掉下碎屑
       for (let i = 0; i < 6; i++) { this.fxDust(Math.random() * 100, 10 + Math.random() * 60, { n: 4, spread: 3, colors: ["#8a8aa0", "#a8501a"] }); await sleep(230); }
@@ -1441,7 +1507,9 @@
         const t = this.makeThwomp(cell, win, true);
         t.classList.add("fast");
         this.thwompTrail(cell);                                                // V1.11：高速下墜的拖影
+        Sound.sfx("thwomp_fall");
         await sleep(120);
+        Sound.sfx("thwomp_hit"); Sound.sfx("debris", { n: 6, dur: 0.5 });
         const c = this.cellCoord[cell], cx = c.col * 10 + 5, cy = c.row * 10 + 8.4;
         this.fxSplash(cx, cy);
         this.fxDust(cx, cy, { n: 34, spread: 11, colors: ["#d0d0e0", "#8a8aa0", "#f0b060", "#a8501a", "#5a5a70"] });
@@ -1453,6 +1521,7 @@
       await sleep(120);
       // 最後：閃爍
       this.flash();
+      Sound.sfx("crack");
       await sleep(200); this.flash();
       for (let i = 0; i < 18; i++) {
         this.fxDust(Math.random() * 100, Math.random() * 70, { n: 10, spread: 7, colors: ["#d0d0e0", "#8a8aa0", "#5a5a70", "#f0b060", "#a8501a"] });
@@ -1560,6 +1629,8 @@
         const an = p.e.animate(kf, { duration: t / 0.86, delay: Math.max(0, delay), easing: "linear", fill: "forwards" });
         p.endMs = Math.max(0, delay) + t / 0.86;
         if (p.block && i % 3 === 0) setTimeout(() => this.fxDust(cx, FLOOR - (Hc - h / 2), { n: 5, spread: 4, colors: ["#d0d0e0", "#8a8aa0", "#a8501a"] }), Math.max(0, delay) + t);
+        if (p.block || p.tall) setTimeout(() => Sound.sfx("land", { v: p.big ? 0.8 : 0.45 }), Math.max(0, delay) + t);      // V1.15：石塊一塊塊落地
+        else if (i % 2 === 0) setTimeout(() => Sound.sfx("debris", { n: 2, dur: 0.1 }), Math.max(0, delay) + t);
         return an.finished.catch(() => {});
       });
       this.ruins = parts.map((p) => Object.assign({ cls: p.e.className }, p.rest));   // 給測試檢查：每一塊的落點
@@ -1568,6 +1639,7 @@
       // V1.11：崩塌期間的鏡頭晃動由小而大再變小（長度＝整個崩塌的時間）
       this.collapseMs = Math.max(1500, ...parts.map((p) => p.endMs || 0));
       this.camShake(this.collapseMs, 3.4, { env: "swell", hz: 24 });
+      Sound.sfx("crack"); Sound.sfx("rumble", { dur: this.collapseMs / 1000 + 0.6 }); Sound.sfx("crumble", { dur: this.collapseMs / 1000, v: 0.8 });   // V1.15
       // 其餘角色跟著摔到最底下，落在廢墟堆的上面（不會被埋住）
       const survivors = others.map((p, i) => (async () => {
         const d = this.pieces[p.id];
@@ -1586,12 +1658,15 @@
         d.style.top = cq(FLOOR);                                                   // 跌到地板上（圖層仍在廢墟之上）
         d.querySelector(".sprite").animate([{ transform: "scaleY(.5) scaleX(1.3)" }, { transform: "scaleY(1)" }], { duration: 320 });
         this.fxDust(x1, FLOOR - 0.4, { n: 10, spread: 5 });
+        Sound.sfx("stun_land");
         d.classList.add("lying");
       })());
       await Promise.all(anims.concat(survivors));
       // 廢墟堆最後才穩定：把角色再放到最終的堆頂
       others.forEach((p) => { const d = this.pieces[p.id]; if (d) d.style.top = cq(FLOOR); });
       this.shake("shake");
+      Sound.sfx("barrier");
+      Sound.music(null, { fade: 1.2 });                                          // 塵埃落定：音樂收掉，只剩環境音
       for (let i = 0; i < 8; i++) this.fxSmoke(20 + Math.random() * 60, 66 + Math.random() * 8);
       await sleep(900);
       // 5. 爬起來、無語
@@ -1601,8 +1676,10 @@
         if (!d) continue;
         d.classList.remove("lying");
         this.hop(d, 260, 1.2);
+        Sound.sfx("wake");
         await sleep(160);
         bubbles.push(this.bubble(d, "……", false));
+        Sound.sfx("talk", { f: 260, n: 3, delay: 0.1 });
       }
       await sleep(1700);
       bubbles.forEach((b) => b.remove());

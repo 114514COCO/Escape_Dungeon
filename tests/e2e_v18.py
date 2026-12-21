@@ -186,11 +186,11 @@ def suite(page):
       const tk = document.querySelector('#board .tokens'); tk.style.pointerEvents = 'auto';
       document.querySelectorAll('#board .piece, #board .piece *').forEach((e) => { e.style.pointerEvents = 'auto'; });   // 只為了讓 elementFromPoint 看得到角色
       const vis = [...document.querySelectorAll('#board .piece')].filter(p => !p.classList.contains('offstage')).map(p => { const r = p.querySelector('.sprite').getBoundingClientRect();
-        const e = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return !!e && !!e.closest('.piece'); });
+        const e = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return !!e && (e.closest('.piece') ? true : (e.id || String(e.className))); });
       return { minTop: Math.min(...tops), vis }; })()""")
     # V1.14.1：依你的要求改成「中間高、兩側低」的小丘，中間會堆到地圖中段，所以改成只檢查不會堆到地圖最上面
     check("結局：廢墟堆在地上成小丘（不會堆到地圖最上面）", heap["minTop"] > 18, heap["minTop"])
-    check("結局：崩塌下來的東西不會擋住角色（角色在最上層、看得到）", heap["vis"] and all(heap["vis"]), heap["vis"])
+    check("結局：崩塌下來的東西不會擋住角色（角色在最上層、看得到）", heap["vis"] and all(v is True for v in heap["vis"]), heap["vis"])
     page.screenshot(path=f"{SHOTS}/v18_ruins.png")
     page.wait_for_selector("#victory:not([hidden])", timeout=60000)
     fl = page.evaluate("""(async () => { const pole = document.querySelector('.epole').getBoundingClientRect(); const c = document.querySelector('.ecastle').getBoundingClientRect();

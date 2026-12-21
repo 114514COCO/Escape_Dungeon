@@ -24,6 +24,9 @@
     if (name !== "world" && window.World) World.close();
     if (name !== "ending" && window.Scenes) Scenes.EndingScene.stop();
     document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.dataset.screen === name));
+    // V1.15：每個畫面的配樂與環境音（結局的曲子由結局流程自己切換）
+    if (name === "world") { Sound.music("overworld"); Sound.ambience("meadow"); }
+    else if (name === "game") { Sound.music("dungeon"); Sound.ambience("dungeon"); }
     $("debug-panel").hidden = !(name === "game" && S.cfg && S.cfg.debug);
     if (name === "game" && S.cam) { S.cam.resize(); S.cam.snap(); }
   }
@@ -194,6 +197,7 @@
     }
     const on = v ? PIPS[v] : [];
     pips.forEach((p, i) => p.classList.toggle("on", on.includes(i)));
+    if (d.dataset.value !== String(v || "") && S.ui && S.ui.dice && S.ui.dice.mode !== "idle") Sound.sfx("dice_tick");   // 轉動時每換一面「喀」一聲
     d.dataset.value = v || "";
   }
   const luckyNow = () => { const st = S.state; return st && st.phase === "await_roll" && curPlayer(st).next_roll_modifier; };
@@ -214,7 +218,7 @@
     S.ui.dice.mode = mode;
     setDiceClass(mode);
     if (mode === "idle") startDiceTimer(700);
-    else if (mode === "spin") startDiceTimer(65);
+    else if (mode === "spin") { startDiceTimer(65); Sound.sfx("dice_spin"); }
     else stopDiceTimer();
   }
   /** 緩慢停下來，最後停在後端決定的點數。 */
@@ -224,6 +228,7 @@
     for (const g of gaps) { const [v, l] = randFace(); setDiceFace(v, l); await sleep(g); }
     setDiceFace(value, label);
     setDiceMode("done");
+    Sound.sfx("dice_stop");
     await sleep(450);
   }
 
@@ -337,6 +342,8 @@
       }
       if (!S.inEnding) return;
       show("ending");
+      Sound.ambience("sky");                                 // V1.15：雲上的風聲與雲上的曲子（彩帶灑下時插入勝利短曲）
+      Sound.music("clouds");
       Scenes.EndingScene.open(w.character, charColor(w.character));
       if (full) {
         await Scenes.Transition.reveal();
@@ -819,6 +826,7 @@
   async function openCheatMenu() {
     if (S.cheatOpen || !$("modal").hidden) return;
     S.cheatOpen = true;
+    Sound.sfx("cheat");
     try {
       const canRoll = S.state.phase === "await_roll";
       const need = canRoll ? "" : "（擲骰前才能使用）";
@@ -844,7 +852,35 @@
   }
 
   // ------------------------------------------------------------ 初始化
+  // ------------------------------------------------------------ V1.15：聲音設定面板、所有按鈕的點擊聲
+  function initAudioUi() {
+    const btn = $("audio-btn"), panel = $("audio-panel");
+    const sync = () => {
+      const st = Sound.settings;
+      panel.querySelectorAll("input[type=range]").forEach((r) => { r.value = Math.round(st[r.dataset.k] * 100); });
+      panel.querySelector("input[data-k=muted]").checked = st.muted;
+      btn.classList.toggle("muted", st.muted);
+    };
+    btn.addEventListener("click", (e) => { e.stopPropagation(); panel.hidden = !panel.hidden; sync(); });
+    panel.addEventListener("click", (e) => e.stopPropagation());
+    panel.addEventListener("pointerdown", (e) => e.stopPropagation());
+    panel.querySelectorAll("input[type=range]").forEach((r) => r.addEventListener("input", () => { Sound.set(r.dataset.k, r.value / 100); if (r.dataset.k === "sfx") Sound.sfx("ui_click"); }));
+    panel.querySelector("input[data-k=muted]").addEventListener("change", (e) => { Sound.set("muted", e.target.checked); sync(); });
+    document.addEventListener("sound-settings", sync);
+    document.addEventListener("click", (e) => { if (!panel.hidden && !panel.contains(e.target) && e.target !== btn) panel.hidden = true; });
+    // 所有按鈕：一般按鈕「嗶」、確認／取消有各自的聲音
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest("button, .modal-opt, .p-btn");
+      if (!b || b.disabled || b === btn) return;
+      if (b.classList.contains("yes") || b.id === "btn-begin") Sound.sfx("ui_confirm");
+      else if (b.classList.contains("no") || /back|close|cancel|undo/.test(b.id || "")) Sound.sfx("ui_cancel");
+      else Sound.sfx("ui_click");
+    }, true);
+    sync();
+  }
+
   async function init() {
+    initAudioUi();
     UI.initModal();
     try {
       const [cfg] = await Promise.all([API.get("api/config"), Sprites.load()]);

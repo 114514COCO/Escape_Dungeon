@@ -8,6 +8,7 @@ const UI = (() => {
     t.textContent = msg;
     t.setAttribute("role", "alert");
     $("toasts").appendChild(t);
+    if (window.Sound) Sound.sfx(kind === "info" ? "ui_toast" : "ui_error");
     while ($("toasts").children.length > 3) $("toasts").firstChild.remove();
     setTimeout(() => t.remove(), ms);
   }
@@ -17,6 +18,7 @@ const UI = (() => {
     b.className = "banner " + kind;
     b.textContent = text;
     $("banners").appendChild(b);
+    if (window.Sound) Sound.sfx("ui_toast", { pitch: kind === "gold" ? 1.25 : 1 });
     while ($("banners").children.length > 4) $("banners").firstChild.remove();
     setTimeout(() => b.remove(), 2500);
   }
@@ -32,6 +34,7 @@ const UI = (() => {
   /** 顯示選項對話框；回傳選到的 value，取消則回傳 null。 */
   function choose({ title, body, options, cancelText = "取消" }) {
     if (modalResolve) closeModal(null);
+    if (window.Sound) Sound.sfx("ui_open");
     return new Promise((resolve) => {
       modalResolve = resolve;
       $("modal-title").textContent = title;

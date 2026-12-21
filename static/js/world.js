@@ -83,6 +83,7 @@
     }
     pose(p) {
       if (p === this._pose) return;
+      if (p[0] === "w" && this._pose[0] === "w" && !this.hidden && this.y >= GROUND - 2 && !fast()) Sound.sfx("step_grass", { v: 0.55, pan: Math.max(-0.8, Math.min(0.8, (this.x - cam.x) / 900)) });   // V1.15：草地上的腳步聲
       this._pose = p;
       let src;
       if (p === "stand") src = Sprites.url("characters", this.char);
@@ -288,7 +289,9 @@
         { duration: 480 + Math.random() * 300, easing: "ease-out", fill: "forwards" }).onfinish = () => p.remove();
     }
   }
+  const TALK_F = { red: 470, green: 560, pink: 760, yellow: 980 };   // V1.15：各角色說話「嗶嗶」聲的音高
   function bubble(actor, text, cls, ms) {
+    if (!fast()) Sound.sfx("talk", { f: (TALK_F[actor.char] || 520) * (cls === "shriek" ? 1.4 : 1), n: Math.max(2, Math.min(7, [...text].length)) });
     const b = div("sbubble wbubble" + (cls ? " " + cls : ""), layers.main.el);
     b.textContent = text;
     let alive = true;
@@ -300,6 +303,7 @@
   }
   function fallingRock(x, y, size) {
     if (fast()) return;
+    Sound.sfx("debris", { n: 3, dur: 0.3 });
     const r = div("wfallrock", layers.main.el, { left: x + "px", top: y + "px", width: size + "px", height: size + "px" });
     r.style.backgroundImage = `url(${Sprites.url("scene", "ground_fill")})`;
     r.animate([{ transform: "translate(-50%, -50%) rotate(0)" }, { transform: `translate(-50%, calc(-50% + 520px)) rotate(${(Math.random() - .5) * 400}deg)` }],
@@ -407,6 +411,25 @@
       return xA(c, Math.min(s, 3.2)) + (xB(c, s) - xA(c, 3.2)) * (1 - Math.pow(1 - k, 2)) + (s < 3.6 ? 0 : 0);
     };
     let s = 0, prev = performance.now(), slowmo = false;
+    // V1.15：開場的音效時間表（秒）——每一項在播放時間經過時觸發一次
+    const CUES = [
+      [0.05, () => Sound.sfx("menu_in")],
+      ...Object.entries(HOP).flatMap(([c, hs]) => hs.map(([t0]) => [t0, () => Sound.sfx("jump", { pitch: c === "pink" ? 1.25 : (c === "yellow" ? 1.4 : 1) })])),
+      [2.55, () => { Sound.sfx("skid", { dur: 0.25 }); Sound.sfx("talk", { f: 560, n: 2 }); }],
+      [3.03, () => { Sound.sfx("bump"); Sound.sfx("coin", { delay: 0.04 }); }],
+      [3.2, () => Sound.sfx("lakitu")], [3.7, () => Sound.sfx("lakitu")], [4.6, () => Sound.sfx("lakitu")],
+      [3.65, () => Sound.sfx("spiky_throw")], [4.15, () => Sound.sfx("spiky_throw")], [4.65, () => Sound.sfx("spiky_throw")],
+      ...[3.95, 4.45, 4.95].map((t) => [t, () => Sound.sfx("jump", { pitch: 1.1 + Math.random() * 0.15 })]),
+      [5.2, () => { Sound.sfx("spiky_throw"); Sound.sfx("whoosh"); }],
+      [5.6, () => { Sound.sfx("crack"); Sound.sfx("skid", { dur: 0.8 }); }],
+      [5.72, () => Sound.sfx("slowmo")],
+      [6.0, () => { Sound.sfx("crumble", { dur: 1.2 }); Sound.sfx("rumble", { dur: 1.4 }); Sound.sfx("fall_whistle"); }],
+      [6.4, () => ORDER.forEach((c, i) => Sound.sfx("talk", { f: TALK_F[c], n: 3, delay: i * 0.07 }))],
+      [7.8, () => Sound.sfx("title_drop")],
+      [8.9, () => Sound.sfx("menu_in")],
+    ].sort((a, b) => a[0] - b[0]);
+    let cue = 0;
+    const ballBounce = [];
     const ev = { coin: false, lak: false, balls: [], big: false, crack: false, collapse: false, skid: false, flail: false, look: false, title: false, yellowHit: false };
     const skid = {};
     let skipped = false;
@@ -423,6 +446,7 @@
         slowmo = s > 5.72 && s < 5.98;
         s += dt * (slowmo ? 0.35 : 1);
         if (s > 0.05 && iris.classList.contains("on")) iris.classList.replace("on", "open");
+        while (cue < CUES.length && s >= CUES[cue][0]) { try { CUES[cue][1](); } catch (e) { /* */ } cue++; }
         // ---- 角色
         ORDER.forEach((c) => {
           const a = actors[c];
@@ -481,10 +505,14 @@
           let y;
           const T1 = 0.42;
           if (t < T1) y = 270 + (GROUND - 18 - 270) * (t / T1) * (t / T1);
-          else { const q = ((t - T1) % 0.5) / 0.5; y = GROUND - 18 - Math.sin(q * Math.PI) * 90 * Math.pow(0.7, Math.floor((t - T1) / 0.5)); }
+          else {
+            const q = ((t - T1) % 0.5) / 0.5, nb = Math.floor((t - T1) / 0.5);
+            y = GROUND - 18 - Math.sin(q * Math.PI) * 90 * Math.pow(0.7, nb);
+            if (b.nb !== nb && t < 2.2) { b.nb = nb; Sound.sfx("spiky_bounce"); }   // V1.15：刺球著地
+          }
           b.el.style.left = x + "px"; b.el.style.top = y + "px";
           b.el.firstChild.style.transform = `rotate(${(-t * 540).toFixed(0)}deg)`;
-          if (b.hitY && !ev.yellowHit && t > 0.75) { ev.yellowHit = true; const a = actors.yellow; a.el.classList.add("bonked"); setTimeout(() => a.el.classList.remove("bonked"), fast() ? 0 : 700); }
+          if (b.hitY && !ev.yellowHit && t > 0.75) { ev.yellowHit = true; Sound.sfx("bonk_head"); const a = actors.yellow; a.el.classList.add("bonked"); setTimeout(() => a.el.classList.remove("bonked"), fast() ? 0 : 700); }
           if (t > 2.4) b.el.style.display = "none";
         });
         // ---- 大顆刺球、裂痕、崩塌
@@ -542,13 +570,15 @@
         const pickC = ORDER[Math.floor(Math.random() * 4)], a = actors[pickC], i = ORDER.indexOf(pickC);
         const kind = Math.floor(Math.random() * 4);
         try {
-          if (kind === 0) { await R.tween(400, (k) => { a.rot = 12 * k; a.draw(); }); await R.sleep(700); await R.tween(300, (k) => { a.rot = 12 * (1 - k); a.draw(); }); }
+          if (kind === 0) { Sound.sfx("talk", { f: TALK_F[pickC] * 0.8, n: 2 }); await R.tween(400, (k) => { a.rot = 12 * k; a.draw(); }); await R.sleep(700); await R.tween(300, (k) => { a.rot = 12 * (1 - k); a.draw(); }); }
           else if (kind === 1 && i < 3) {                            // 推擠
             const b = actors[ORDER[i + 1]];
+            Sound.sfx("hop", { pitch: 0.8 });
             await R.tween(200, (k) => b.at(EDGE(i + 1) + 22 * Math.sin(k * Math.PI)));
             await R.tween(300, (k) => { a.rot = 10 * Math.sin(k * Math.PI * 2); a.at(EDGE(i) + 10 * Math.sin(k * Math.PI)); });
           } else if (kind === 2) {                                   // 最前面的人差點滑下去，被後面的人拉回來
             const f = actors[ORDER[0]], g = actors[ORDER[1]];
+            Sound.sfx("skid", { dur: 0.25 });
             await R.tween(260, (k) => { f.at(EDGE(0) + 18 * k); f.rot = 16 * k; f.draw(); });
             const bb = bubble(f, "哇！", null, 700);
             await R.tween(180, (k) => g.at(EDGE(1) + 30 * k));
@@ -579,6 +609,7 @@
       fallingRock(HOLE0 - 10, GROUND + 4, 34); fallingRock(HOLE0 - 30, GROUND + 6, 18);
       puff(HOLE0 - 10, GROUND - 4, 8, "#e8d8b8", 30);
       shake(260, 6);
+      Sound.sfx("crumble", { dur: 0.5, v: 0.7 });
       const ex = ORDER.map((c) => bubble(actors[c], "！", "exclaim", 600));
       await R.sleep(160);
       // 手忙腳亂地往後退，退到站位喘氣
@@ -605,12 +636,15 @@
     b.classList.add("chosen");
     try {
       a.pose("punch");                                         // V1.14：跳起單手舉拳頂方塊
+      Sound.sfx("jump");
       await R.tween(200, (k) => a.at(a.x, GROUND - Math.sin(k * Math.PI / 2) * 76), EASE.out);
+      Sound.sfx("bump"); Sound.sfx("coin", { delay: 0.03 });
       b.animate([{ transform: "translate(-50%, 0)" }, { transform: "translate(-50%, -14px)" }, { transform: "translate(-50%, 0)" }], { duration: fast() ? 1 : 220 });
       const c = coin(layers.main.el, a.x - 18, 330, 36);
       c.animate([{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(-80px)", opacity: 0 }], { duration: fast() ? 1 : 600, fill: "forwards" }).onfinish = () => c.remove();
       await R.tween(220, (k) => a.at(a.x, GROUND - 76 + 76 * k), EASE.in);
       a.pose("stand");
+      Sound.sfx("land", { v: 0.5 });
       await R.sleep(250);
     } catch (e) { /* */ }
     a.pose("stand");
@@ -663,6 +697,7 @@
   function gesture(a) {
     const R = new Runner();
     const id = a.char;
+    Sound.sfx("gesture_" + id);
     if (id !== "yellow") a.pose("gesture");
     if (id === "green") a.img.animate([{ transform: "translateY(0)" }, { transform: "translateY(-46px)", offset: .22 }, { transform: "translate(-3px, -30px)", offset: .34 }, { transform: "translate(0, 0)", offset: .62 }, { transform: "translate(0, 0)" }], { duration: GESTURE_MS });
     else if (id === "yellow") a.img.animate([{ transform: "translateY(0)" }, { transform: "translateY(-16px)", offset: .16 }, { transform: "translateY(0)", offset: .32 }, { transform: "translateY(-16px)", offset: .5 }, { transform: "translateY(0)", offset: .66 }, { transform: "translateY(-12px)", offset: .82 }, { transform: "translateY(0)" }], { duration: GESTURE_MS });
@@ -684,6 +719,7 @@
     // 取消的
     for (const c of picked.filter((c) => !sel.includes(c))) {
       removeBadge(c);
+      Sound.sfx("ui_cancel");
       const a = actors[c], i = ORDER.indexOf(c);
       a.el.classList.remove("front", "picking", "taken");
       a.at(STATION(i), GROUND);
@@ -702,6 +738,7 @@
       await gesture(a);
       if (!picked.includes(c) || gen !== selGen) { a.el.classList.remove("picking"); continue; }
       addBadge(c, picked.indexOf(c) + 1);
+      Sound.sfx("badge", { pitch: 1 + picked.indexOf(c) * 0.12 });
       a.el.classList.remove("picking");
       a.el.classList.add("front", "taken");
       const R = new Runner();
@@ -724,8 +761,10 @@
       const x0 = a.x, xs = PIPE_X + 70;
       await R.tween(Math.max(200, (x0 - xs) * 2.4), (k, raw) => { a.pose("w" + (Math.floor(raw * 10) % 2)); a.at(x0 + (xs - x0) * k, GROUND); }, EASE.lin);
       a.pose("stand");
+      Sound.sfx("jump");
       await R.tween(360, (k) => a.at(xs + (PIPE_X - xs) * k, GROUND + (PIPE_TOP + 4 - GROUND) * k - Math.sin(k * Math.PI) * 70), EASE.lin);
       a.el.classList.add("inpipe");
+      Sound.sfx("pipe_in");
       await R.tween(380, (k) => a.at(PIPE_X, PIPE_TOP + 4 + 110 * k), EASE.in);
     } catch (e) { /* */ }
     if (gone.has(c)) a.hide(true);
@@ -739,9 +778,11 @@
     a.el.classList.add("inpipe");
     try {
       a.face = 1;
+      Sound.sfx("pipe_out");
       await R.tween(300, (k) => a.at(PIPE_X, PIPE_TOP + 110 - 110 * k), EASE.out);
       a.el.classList.remove("inpipe");
       await R.tween(380, (k) => a.at(PIPE_X + (STATION(i) - PIPE_X) * k, PIPE_TOP + 4 + (GROUND - PIPE_TOP - 4) * k - Math.sin(k * Math.PI) * 60), EASE.lin);
+      Sound.sfx("land", { v: 0.4 });
     } catch (e) { /* */ }
     a.el.classList.remove("inpipe");
     a.at(STATION(i), GROUND);
@@ -771,10 +812,13 @@
     try {
       // 依順序快速站好
       const from = team.map((a) => a.x);
+      Sound.jingle("j_start", "overworld");                    // V1.15：開始的短曲，接回晴天的曲子
+      Sound.sfx("jump");
       await R.tween(380, (k) => team.forEach((a, j) => { a.face = 1; a.at(from[j] + (RUN0(j) - from[j]) * k, GROUND + 14 * (1 - k) - Math.sin(k * Math.PI) * 30); }), EASE.inout);
       team.forEach((a) => { a.el.classList.remove("front"); a.at(a.x, GROUND); });
       // 鏡頭右移看金幣平台，再拉回
       setCam(PAN_X, CAM.start, CAMY.start - 40, 2.4);
+      setTimeout(() => { if (station === "start") { Sound.sfx("coin"); Sound.sfx("coin", { delay: 0.35 }); } }, 1100);
       while (Math.abs(cam.x - PAN_X) > 40) { R.check(); await R.sleep(50); if (fast()) break; }
       await R.sleep(900);
       setCam(2300, CAM.start, CAMY.start, 2.4);
@@ -795,6 +839,7 @@
       const fallOff = (s2, dx, ms) => {
         s2.mode = "fall";
         s2.a.el.classList.add("falling-in");                   // 掉進洞裡：畫在洞的兩側崖壁後面
+        Sound.sfx("fall_whistle");
         const x0 = s2.x;
         falls.push(R.tween(ms || 1100, (k) => { s2.x = x0 + dx * Math.min(1, k * 1.6); s2.a.rot = k * 200 * (s2.i % 2 ? -1 : 1); s2.a.at(s2.x, GROUND + k * k * 560 - Math.sin(Math.min(1, k * 2) * Math.PI) * 30); }, EASE.lin));
       };
@@ -803,7 +848,7 @@
         const now = performance.now(), dt = Math.min(0.05, (now - prev) / 1000); prev = now;
         st.forEach((s2) => {
           if (s2.mode === "run" || s2.mode === "brake") {
-            if (s2.mode === "brake") s2.v = Math.max(0, s2.v - 900 * dt);
+            if (s2.mode === "brake") { if (!s2.skidSnd) { s2.skidSnd = true; Sound.sfx("skid", { dur: 0.45 }); } s2.v = Math.max(0, s2.v - 900 * dt); }
             s2.x += s2.v * dt;
             s2.a.pose(s2.v > 0 ? "w" + (Math.floor(now / 90) % 2) : "stand");
             s2.a.at(s2.x, GROUND);
@@ -823,6 +868,7 @@
           const f0 = brakers[brakers.length - 1];
           if (f0.x - last.x <= 58 && f0.mode === "brake") {
             shake(250, 8);
+            Sound.sfx("bump"); Sound.sfx("bonk_head");
             puff((f0.x + last.x) / 2, GROUND - 48, 8);
             brakers.forEach((s2) => { if (s2.relief) s2.relief.remove(); });
             brakers.slice().reverse().forEach((s2, j) => fallOff(s2, 120 + j * 20, 1100));
@@ -842,9 +888,11 @@
     const a = s2.a;
     a.pose("punch");                                          // V1.14：跳起舉拳頂到隱形磚塊
     const x0 = s2.x, y0 = GROUND, x1 = BLOCK.x + 24, y1 = BLOCK.y + 48 + 96;
+    Sound.sfx("jump");
     await R.tween(260, (k) => a.at(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k), EASE.out);
     const blk = layers.props.bonk;
     blk.classList.add("shown");
+    Sound.sfx("bump"); Sound.sfx("coin", { delay: 0.04 });
     blk.animate([{ transform: "translateY(0)" }, { transform: "translateY(-14px)" }, { transform: "translateY(0)" }], { duration: 220 });
     const c = coin(layers.main.el, BLOCK.x + 6, BLOCK.y - 40, 36);
     c.animate([{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(-110px)", opacity: 1, offset: 0.5 }, { transform: "translateY(-50px)", opacity: 0 }], { duration: 700, easing: "ease-out", fill: "forwards" }).onfinish = () => c.remove();
@@ -930,7 +978,7 @@
   /** 游標停在球蓋姆身上時冒出的話：還沒聽過故事時邀請你；紙條飛走之後，改成針對你有沒有接到紙條的回應。 */
   const HOVER_LINES = { "": "想聽我說個小趣聞嗎？", missed: "可惜了可惜了，我已經盡到告知義務了！", caught: "好好發揮這個能力吧" };
   function lakHover(on) {
-    if (on && lakReady()) { if (!hoverBub) hoverBub = talk(HOVER_LINES[noteState()] || HOVER_LINES[""], "hover"); }
+    if (on && lakReady()) { if (!hoverBub) { hoverBub = talk(HOVER_LINES[noteState()] || HOVER_LINES[""], "hover"); Sound.sfx("talk", { f: 330, n: 4 }); } }
     else if (hoverBub) { hoverBub.remove(); hoverBub = null; }
   }
   /** 等玩家點一下（畫面任何地方，或 Enter／空白鍵）才繼續。 */
@@ -954,8 +1002,9 @@
     titleEl.classList.add("egg-hide");
     try {
       setCam(LAK_MENU.x - 170, 1.8, LAK_MENU.y - 10, 3);              // 鏡頭先拉近到球蓋姆身上
+      Sound.sfx("whoosh");
       await realSleep(650);
-      for (const t of EGG_LINES) { const b = talk(t, "story"); await waitAdvance(); b.remove(); }
+      for (const t of EGG_LINES) { const b = talk(t, "story"); Sound.sfx("talk", { f: 330, n: 6 }); await waitAdvance(); Sound.sfx("ui_click"); b.remove(); }
       setCam(2380, CAM.menu, CAMY.menu, 3);                              // 拉回主畫面
       await realSleep(700);
       await throwNote();
@@ -969,6 +1018,8 @@
   /** 球蓋姆拋出泛黃的小紙條，在畫面裡朝隨機方向快速亂飛；7 秒內點到就接住，否則漂走。 */
   async function throwNote() {
     lak.firstChild.animate([{ transform: "translateY(0) rotate(0)" }, { transform: "translateY(-16px) rotate(-12deg)" }, { transform: "translateY(0) rotate(0)" }], { duration: 320 });
+    Sound.sfx("spiky_throw");
+    const flutter = setInterval(() => Sound.sfx("note_flutter"), 260);  // V1.15：紙條飛舞的沙沙聲
     const n = (eggNote = div("wnote", layers.main.el));
     n.appendChild(Sprites.img("scene", "note"));
     let x = LAK_MENU.x - 50, y = LAK_MENU.y + 20, ang = Math.PI * (0.65 + Math.random() * 0.6), sp = 560, turn = 0, rot = 0, last = performance.now();
@@ -998,7 +1049,9 @@
       };
       requestAnimationFrame(step);
     });
+    clearInterval(flutter);
     n.dataset.x = x; n.dataset.y = y;
+    Sound.sfx(result === "caught" ? "note_catch" : "note_miss");
     if (result === "missed") {
       setNoteState("missed");
       const x0 = x, y0 = y;
@@ -1034,6 +1087,7 @@
     paper.classList.add("shown");
     await waitAdvance();
     paper.classList.add("burning");                                   // 自燃：由下往上燒掉、變黑、掉下焦炭
+    Sound.sfx("paper_burn");
     const pr2 = paper.getBoundingClientRect();
     for (let i = 0; i < 36; i++) {
       setTimeout(() => {

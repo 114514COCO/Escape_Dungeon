@@ -228,6 +228,7 @@
       cancelAnimationFrame(raf);
       setup();
       $("transition").classList.add("busy");
+      if (window.Sound) Sound.sfx("transition_close");       // V1.15
       await run(true);
       const card = $("transition-card");
       card.innerHTML = "";
@@ -241,12 +242,14 @@
           row.appendChild(PixelFont.canvas("x 1", 6, "#fff"));
         });
         card.hidden = false;
+        if (window.Sound) Sound.sfx("card");
         await new Promise((r) => setTimeout(r, opts.hold || 2200));
       }
     }
     async function reveal() {
       $("transition-card").hidden = true;
       setup();
+      if (window.Sound) Sound.sfx("transition_open");
       await run(false);
       $("transition").hidden = true;
       $("transition").classList.remove("busy");
@@ -368,7 +371,7 @@
         if (s.x < r) { s.x = r; s.vx = Math.abs(s.vx); }
         if (s.x > w - r) { s.x = w - r; s.vx = -Math.abs(s.vx); }
         if (s.y < r && s.vy < 0) { s.y = r; s.vy = Math.abs(s.vy); }
-        if (s.y > h - r) { s.y = h - r; s.vy = -(560 + Math.random() * 260); s.bounces = (s.bounces || 0) + 1; }
+        if (s.y > h - r) { s.y = h - r; s.vy = -(560 + Math.random() * 260); s.bounces = (s.bounces || 0) + 1; Sound.sfx("star_bounce", { pan: (s.x / w) * 1.6 - 0.8 }); }
         s.el.style.transform = `translate(${(s.x - s.size / 2).toFixed(1)}px, ${(s.y - s.size / 2).toFixed(1)}px) rotate(${s.rot.toFixed(0)}deg)`;
       });
       // 跳舞
@@ -429,26 +432,31 @@
         await R.sleep(500);
         // 1. 從藤蔓爬上來
         let f = 0;
-        const climb = setInterval(() => a.pose("c" + (f++ % 4)), 110);   // V1.14：4 幀攀爬
+        const climb = setInterval(() => { a.pose("c" + (f++ % 4)); if (f % 2) Sound.sfx("vine", { pitch: 1 + (f % 8) * 0.03 }); }, 110);   // V1.14：4 幀攀爬
         a.at(VINE_X, H + 120);
         await R.tween(2000, (k) => a.at(VINE_X, H + 120 + (CLOUD_Y - 150 - H - 120) * k), EASE.out).finally(() => clearInterval(climb));
         a.pose("stand");
+        Sound.sfx("jump");
         await R.tween(420, (k) => a.at(VINE_X + 80 * k, CLOUD_Y - 150 + (150) * k - Math.sin(k * Math.PI) * 60), EASE.lin);
+        Sound.sfx("land", { v: 0.5 });
         await R.sleep(300);
         // 2. 往右走，鏡頭跟著，看到白色城堡與金幣山
         const x0 = VINE_X + 80, x1 = PILE_X - 200;
         await R.tween((x1 - x0) / 0.3, (k, raw) => {
           a.x = x0 + (x1 - x0) * k; a.pose("w" + (Math.floor(performance.now() / 110) % 2)); a.face = 1; a.at(a.x, CLOUD_Y);
+          if (Math.floor(performance.now() / 220) !== a._stepT) { a._stepT = Math.floor(performance.now() / 220); Sound.sfx("step_grass", { v: 0.6 }); }
           camTarget = Math.min((PILE_X + CASTLE_X) / 2, a.x + 260);
         }, EASE.lin);
         a.pose("stand");
         const b = attachBubble(world, a, "哇……！");
+        Sound.sfx("talk", { f: 640, n: 3 });
         await R.sleep(1100);
         b.remove();
         // 3. 跳上金幣山
         const hops = [[PILE_X - 120, CLOUD_Y - 70], [PILE_X, CLOUD_Y - 170]];
         let px = a.x, py = a.y;
         for (const [hx, hy] of hops) {
+          Sound.sfx("jump");
           await R.tween(460, (k) => a.at(px + (hx - px) * k, py + (hy - py) * k - Math.sin(k * Math.PI) * 70), EASE.lin);
           px = hx; py = hy;
           await R.sleep(120);
@@ -458,8 +466,11 @@
         dancing = true;
         await R.sleep(400);
         $("end-stage").querySelector(".eflag").classList.add("up");
+        Sound.sfx("menu_in");
         await R.sleep(900);
         confettiOn = true;
+        Sound.sfx("confetti");
+        Sound.jingle("j_victory", "clouds");                   // V1.15：勝利短曲，播完接回雲上的曲子
         spawnStars(10);
         await R.sleep(1800);
       } catch (e) {
