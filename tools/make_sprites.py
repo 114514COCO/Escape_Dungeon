@@ -2168,6 +2168,326 @@ def fg_tuft(seed):
     return im
 
 
+# =====================================================================
+# V1.14：跳起單手舉拳頂方塊、蹲下拔草（2 幀）、更細緻的 4 幀攀爬、大一點細邊的星星
+# =====================================================================
+SLEEVE_P = ("#ffc4e2", "#f98ac0", "#c8488a")
+
+
+def _arm_to(im, sx, sy, hx, hy, rp, w=2.2):
+    """從肩膀 (sx, sy) 到手 (hx, hy) 的手臂（用一串圓畫出粗線）。"""
+    n = int(max(abs(hx - sx), abs(hy - sy)) * 1.5) + 1
+    for k in range(n + 1):
+        t = k / n
+        im.ellipse(sx + (hx - sx) * t, sy + (hy - sy) * t, w, w, rp, edge=None)
+
+
+def _fist(im, x, y, glove=WHITE):
+    im.ellipse(x, y, 2.4, 2.2, glove)
+    im.put(int(x) - 1, int(y), glove[2]); im.put(int(x) + 1, int(y), glove[2])   # 指節
+
+
+def _adv_head(im, cap, emblem_col, dy=0, face="normal"):
+    im.ellipse(9.6, 11.6 + dy, 1.3, 1.8, SKIN)
+    im.ellipse(22.4, 11.6 + dy, 1.3, 1.8, SKIN)
+    im.ellipse(16, 9.7 + dy, 6.4, 5.8, SKIN)
+    im.ellipse(10.8, 9.2 + dy, 1.7, 2.6, BROWN)
+    im.ellipse(21.2, 9.2 + dy, 1.7, 2.6, BROWN)
+    im.ellipse(16, 6.2 + dy, 7.0, 4.6, cap)
+    im.ellipse(16, 9.1 + dy, 7.8, 1.9, (cap[1], cap[2], mix(cap[2], DARK, .35)))
+    im.ellipse(16, 5.3 + dy, 2.4, 2.0, WHITE)
+    im.ellipse(16, 5.4 + dy, 1.2, 1.0, emblem_col, edge=None)
+    y = int(11 + dy)
+    if face == "strain":                                         # 用力：眼睛擠成 > <
+        for (x0, d) in ((13, 1), (19, -1)):
+            im.put(x0, y, DARK); im.put(x0 + d, y + 1, DARK); im.put(x0, y + 2, DARK)
+    elif face == "determined":                                   # 專注：眉毛下壓
+        im.ellipse(14, 11.3 + dy, 1.1, 1.6, WHITE, edge=DARK)
+        im.ellipse(18, 11.3 + dy, 1.1, 1.6, WHITE, edge=DARK)
+        im.dots([(14, y), (14, y + 1), (18, y), (18, y + 1)], "#243a8a")
+        im.dots([(12, y - 2), (13, y - 2), (14, y - 1), (18, y - 1), (19, y - 2), (20, y - 2)], DARK)
+    else:
+        im.ellipse(14, 11.3 + dy, 1.1, 1.6, WHITE, edge=DARK)
+        im.ellipse(18, 11.3 + dy, 1.1, 1.6, WHITE, edge=DARK)
+        im.dots([(14, y), (14, y + 1), (18, y), (18, y + 1)], "#243a8a")
+    im.ellipse(16, 12.9 + dy, 1.9, 1.4, ("#ffd2ac", "#f0a074", "#d68a5e"), edge=None)
+    im.ellipse(13.7, 14.1 + dy, 2.4, 1.1, BROWN)
+    im.ellipse(18.3, 14.1 + dy, 2.4, 1.1, BROWN)
+    if face == "strain":
+        im.rect(14, int(15.5 + dy), 18, int(16.5 + dy), WHITE, edge=DARK, bevel=False)   # 咬緊的牙
+
+
+def punch_adventurer(cap, overall, shirt, emblem_col):
+    """跳起來、右手握拳高舉頂方塊：左膝抬起、右腳往下伸，左手往後擺。"""
+    im = Img(32, 32)
+    im.ellipse(19.8, 30.2, 3.6, 2.0, BROWN)                     # 右腳往下伸
+    im.rect(16.6, 23.5, 21.2, 29.6, overall)
+    im.ellipse(10.6, 26.2, 3.4, 2.0, BROWN)                     # 左膝抬起（腳收在下面）
+    im.poly([(11.2, 22.5), (15.6, 22.5), (13.6, 27.5), (9.2, 26.5)], overall)
+    _arm_to(im, 9.5, 16.8, 6.2, 21.5, shirt)                    # 左手往後下擺
+    im.ellipse(5.8, 22.6, 2.0, 2.0, WHITE)
+    im.ellipse(16, 18.8, 6.2, 5, shirt)
+    im.rect(11.5, 18, 20.5, 24.5, overall)
+    im.rect(11.5, 14.5, 14.3, 19, overall, edge=None)
+    im.rect(17.7, 14.5, 20.5, 19, overall, edge=None)
+    im.ellipse(12.9, 18.8, 1.0, 1.0, YELLOW, edge=None)
+    im.ellipse(19.1, 18.8, 1.0, 1.0, YELLOW, edge=None)
+    _adv_head(im, cap, emblem_col, dy=1, face="determined")
+    _arm_to(im, 22.6, 16.5, 24.6, 5.0, shirt, w=2.1)            # 右手筆直往上
+    _fist(im, 24.8, 2.6)
+    im.outline()
+    return im
+
+
+def punch_princess():
+    im = Img(32, 32)
+    im.ellipse(16, 17.5, 10.6, 12, GOLDHAIR)
+    im.poly([(10.5, 21), (21.5, 21), (30, 29.5), (2, 29.5)], PINK)      # 裙擺在空中撐開
+    im.rect(2, 28, 30, 30.5, ("#ffd4ea", "#f98ac0", "#c03a80"), edge=None)
+    im.ellipse(12, 31, 2.4, 1.2, ("#ff8ac8", "#e04a98", "#9a2060"))     # 鞋尖
+    im.ellipse(16, 25.5, 7.6, 4.4, PINK)
+    im.rect(11, 19, 21, 24, PINK, edge=None)
+    im.ellipse(7.6, 22, 3, 2.7, SLEEVE_P)
+    im.ellipse(5.8, 25.4, 2.2, 2.4, WHITE)
+    im.ellipse(16, 21.8, 1.7, 1.7, BLUE)
+    im.ellipse(16, 14.1, 7.4, 6.8, SKIN)
+    im.ellipse(16, 9.1, 8.4, 4.2, GOLDHAIR)
+    im.ellipse(8.6, 15.5, 2.3, 5.2, GOLDHAIR)
+    im.ellipse(23.4, 15.5, 2.3, 5.2, GOLDHAIR)
+    im.poly([(10.5, 8.5), (11.5, 3.5), (14, 6.5), (16, 2), (18, 6.5), (20.5, 3.5), (21.5, 8.5)], YELLOW)
+    im.ellipse(16, 6.1, 1.1, 1.1, RED, edge=None)
+    im.ellipse(13, 14.7, 1.5, 2.1, WHITE, edge=DARK)
+    im.ellipse(19, 14.7, 1.5, 2.1, WHITE, edge=DARK)
+    im.dots([(13, 15), (19, 15)], "#2a62d8")
+    im.dots([(11, 12), (12, 12), (19, 12), (20, 12)], DARK)            # 認真的眉毛
+    im.ellipse(16, 18.6, 1.4, .8, ("#ff8aa8", "#e8486a", "#a82040"), edge=None)
+    im.ellipse(24.4, 20.6, 3, 2.6, SLEEVE_P)                            # 右手：泡泡袖＋筆直往上的手臂
+    _arm_to(im, 25, 18.5, 26.2, 5.5, ("#ffe3c4", "#f8b98c", "#d68a5e"), w=1.7)
+    _fist(im, 26.4, 3.2)
+    im.outline()
+    return im
+
+
+def punch_mushroom():
+    im = Img(32, 32)
+    im.ellipse(19.5, 30.4, 3.4, 1.9, BROWN)
+    im.rect(17, 26.5, 21, 30, WHITE)
+    im.ellipse(11.5, 28, 3.2, 1.9, BROWN)                               # 左膝抬起
+    im.rect(11, 25.5, 15, 28, WHITE)
+    im.ellipse(8.4, 24.6, 2.1, 2.4, SKIN)
+    im.rect(10.5, 20.5, 21.5, 27.5, BLUE)
+    im.rect(14, 20.5, 18, 27, WHITE, edge=None)
+    im.rect(10.5, 26, 21.5, 27.4, ("#ffe08a", "#f8c81c", "#b88006"), edge=None)
+    im.ellipse(16, 19.6, 6, 4.8, SKIN)
+    im.ellipse(16, 10.2, 13.6, 9.4, YELLOW)
+    im.ellipse(16, 15.6, 13, 2.6, ("#f8c81c", "#d99a0c", "#8a5806"))
+    im.ellipse(16, 4.8, 4.2, 2.7, WHITE)
+    im.ellipse(6.4, 10.4, 3.1, 3.7, WHITE)
+    im.ellipse(25.6, 10.4, 3.1, 3.7, WHITE)
+    im.ellipse(14, 19.8, 1.2, 1.9, DARK, edge=None)
+    im.ellipse(18, 19.8, 1.2, 1.9, DARK, edge=None)
+    im.dots([(13, 17), (14, 17), (18, 17), (19, 17)], DARK)
+    im.dots([(15, 22), (16, 22), (17, 22)], "#c25a4a")
+    _arm_to(im, 22, 21, 27.2, 6, SKIN, w=1.9)                          # 右手從傘蓋前面往上
+    _fist(im, 27.6, 3.4, SKIN)
+    im.outline()
+    return im
+
+
+def pull_adventurer(cap, overall, shirt, emblem_col, f):
+    """蹲下拔草：f=0 蹲低、雙手抓住草；f=1 身體往後仰、用力往上拉。"""
+    im = Img(32, 32)
+    dy = 5 if f == 0 else 3.5
+    hy = 28.2 if f == 0 else 25.8
+    im.ellipse(8.6, 30.2, 3.4, 1.9, BROWN); im.ellipse(23.4, 30.2, 3.4, 1.9, BROWN)   # 兩腳張開
+    im.poly([(11, 22.5 + dy * .3), (15, 23 + dy * .3), (10.6, 30), (7, 29.5)], overall)   # 彎曲的腿
+    im.poly([(17, 23 + dy * .3), (21, 22.5 + dy * .3), (25, 29.5), (21.4, 30)], overall)
+    im.ellipse(16, 18.8 + dy * .8, 6.2, 5, shirt)
+    im.rect(11.5, 18 + dy * .8, 20.5, min(25.5, 25 + dy * .8), overall)
+    im.rect(11.5, 14.5 + dy * .8, 14.3, 19 + dy * .8, overall, edge=None)
+    im.rect(17.7, 14.5 + dy * .8, 20.5, 19 + dy * .8, overall, edge=None)
+    lean = 0 if f == 0 else -1
+    _adv_head(im, cap, emblem_col, dy=dy + lean, face="strain")
+    _arm_to(im, 10, 17 + dy * .8, 14.3, hy, shirt, w=2.0)                 # 雙手往下抓住草
+    _arm_to(im, 22, 17 + dy * .8, 17.7, hy, shirt, w=2.0)
+    im.ellipse(14.2, hy + .6, 1.9, 1.8, WHITE); im.ellipse(17.8, hy + .6, 1.9, 1.8, WHITE)
+    if f == 1:
+        im.ellipse(25.5, 6.5, 1.1, 1.6, ("#e8f6ff", "#9ad0ff", "#4a8ad8"))    # 汗
+    im.outline()
+    return im
+
+
+def pull_princess(f):
+    im = Img(32, 32)
+    dy = 5 if f == 0 else 3.5
+    hy = 28.4 if f == 0 else 26
+    im.ellipse(16, 17 + dy, 10.6, 11, GOLDHAIR)
+    im.poly([(9, 21 + dy * .6), (23, 21 + dy * .6), (31.5, 31), (.5, 31)], PINK)   # 蹲下時裙子攤開
+    im.rect(.5, 29.5, 31.5, 32, ("#ffd4ea", "#f98ac0", "#c03a80"), edge=None)
+    im.rect(11, 19 + dy * .7, 21, 24 + dy * .5, PINK, edge=None)
+    im.ellipse(16, 21.8 + dy * .7, 1.7, 1.7, BLUE)
+    im.ellipse(16, 13.6 + dy, 7.4, 6.8, SKIN)
+    im.ellipse(16, 8.6 + dy, 8.4, 4.2, GOLDHAIR)
+    im.ellipse(8.6, 15 + dy, 2.3, 5.2, GOLDHAIR)
+    im.ellipse(23.4, 15 + dy, 2.3, 5.2, GOLDHAIR)
+    im.poly([(10.5, 8 + dy), (11.5, 3 + dy), (14, 6 + dy), (16, 1.5 + dy), (18, 6 + dy), (20.5, 3 + dy), (21.5, 8 + dy)], YELLOW)
+    y = int(14 + dy)
+    for (x0, d) in ((12, 1), (19, -1)):                                     # 用力閉眼
+        im.put(x0, y, DARK); im.put(x0 + d, y + 1, DARK); im.put(x0, y + 2, DARK)
+    im.ellipse(16, 18 + dy, 1.4, 1.0, ("#ff8aa8", "#e8486a", "#a82040"), edge=None)
+    im.ellipse(8, 20 + dy * .6, 2.6, 2.3, SLEEVE_P); im.ellipse(24, 20 + dy * .6, 2.6, 2.3, SLEEVE_P)
+    _arm_to(im, 9, 21.5 + dy * .6, 14.2, hy, ("#ffe3c4", "#f8b98c", "#d68a5e"), w=1.6)
+    _arm_to(im, 23, 21.5 + dy * .6, 17.8, hy, ("#ffe3c4", "#f8b98c", "#d68a5e"), w=1.6)
+    im.ellipse(14.2, hy + .5, 1.8, 1.7, WHITE); im.ellipse(17.8, hy + .5, 1.8, 1.7, WHITE)
+    if f == 1:
+        im.ellipse(26, 9, 1.1, 1.6, ("#e8f6ff", "#9ad0ff", "#4a8ad8"))
+    im.outline()
+    return im
+
+
+def pull_mushroom(f):
+    im = Img(32, 32)
+    dy = 4 if f == 0 else 2.5
+    hy = 28.4 if f == 0 else 26.2
+    im.ellipse(9, 30.3, 3.2, 1.8, BROWN); im.ellipse(23, 30.3, 3.2, 1.8, BROWN)
+    im.rect(9, 27, 13, 30, WHITE); im.rect(19, 27, 23, 30, WHITE)
+    im.rect(10.5, 20.5 + dy * .6, 21.5, 27.5, BLUE)
+    im.rect(14, 20.5 + dy * .6, 18, 27, WHITE, edge=None)
+    im.ellipse(16, 19.6 + dy, 6, 4.8, SKIN)
+    im.ellipse(16, 10.2 + dy, 13.6, 9.4, YELLOW)
+    im.ellipse(16, 15.6 + dy, 13, 2.6, ("#f8c81c", "#d99a0c", "#8a5806"))
+    im.ellipse(16, 4.8 + dy, 4.2, 2.7, WHITE)
+    im.ellipse(6.4, 10.4 + dy, 3.1, 3.7, WHITE)
+    im.ellipse(25.6, 10.4 + dy, 3.1, 3.7, WHITE)
+    y = int(19 + dy)
+    for (x0, d) in ((13, 1), (18, -1)):
+        im.put(x0, y, DARK); im.put(x0 + d, y + 1, DARK); im.put(x0, y + 2, DARK)
+    im.dots([(15, y + 3), (16, y + 3), (17, y + 3)], "#c25a4a")
+    _arm_to(im, 10.5, 22 + dy * .5, 14.3, hy, SKIN, w=1.8)
+    _arm_to(im, 21.5, 22 + dy * .5, 17.7, hy, SKIN, w=1.8)
+    if f == 1:
+        im.ellipse(28, 8, 1.1, 1.6, ("#e8f6ff", "#9ad0ff", "#4a8ad8"))
+    im.outline()
+    return im
+
+
+# 攀爬 4 幀（背面）：(右手高度, 左手高度, 左腳抬高, 右腳抬高, 身體上移)
+CLIMB4 = [(4.5, 17.5, 3.5, 0, 0), (9, 12, 1.8, 1.8, -1), (17.5, 4.5, 0, 3.5, 0), (12, 9, 1.8, 1.8, -1)]
+
+
+def _climb_arm(im, side, hand_y, rp_arm, glove=WHITE, sh_y=16.5):
+    x = 16 + side * 7.2
+    hx = x + side * .6
+    _arm_to(im, x, sh_y, hx, hand_y + 1.6, rp_arm, w=2.0)
+    im.ellipse(hx, hand_y, 2.1, 2.0, glove)                      # 抓住的手（看得到手指）
+    for k in (-1, 0, 1):
+        im.put(int(hx) + k, int(hand_y) - 1, glove[2])
+
+
+def climb4_adventurer(cap, overall, shirt, f):
+    hr, hl, fl, fr, by = CLIMB4[f]
+    im = Img(32, 32)
+    im.ellipse(12.4, 30 - fl + by, 3.7, 2.1, BROWN); im.ellipse(19.6, 30 - fr + by, 3.7, 2.1, BROWN)
+    im.rect(12.2, 31 - fl + by, 13.2, 31.6 - fl + by, ("#3a2010",) * 3, edge=None)   # 鞋底
+    im.rect(11, 24 - fl + by, 15.6, 29.5 - fl + by, overall)
+    im.rect(16.4, 24 - fr + by, 21, 29.5 - fr + by, overall)
+    im.ellipse(16, 18.8 + by, 6.2, 5, shirt)
+    im.rect(11.5, 18 + by, 20.5, 25 + by, overall)
+    im.poly([(11.5, 14.5 + by), (14.5, 14.5 + by), (20.5, 20 + by), (17.5, 20 + by)], overall, edge=None)
+    im.poly([(17.5, 14.5 + by), (20.5, 14.5 + by), (14.5, 20 + by), (11.5, 20 + by)], overall, edge=None)
+    im.ellipse(16, 23.5 + by, 1.6, 1.0, overall[0], edge=None)                   # 褲子後口袋的光
+    _climb_arm(im, 1, hr + by, shirt, sh_y=16.5 + by)
+    _climb_arm(im, -1, hl + by, shirt, sh_y=16.5 + by)
+    im.ellipse(9.6, 11.6 + by, 1.3, 1.8, SKIN); im.ellipse(22.4, 11.6 + by, 1.3, 1.8, SKIN)
+    im.ellipse(16, 10.2 + by, 6.3, 5.4, BROWN)
+    im.ellipse(16, 6.4 + by, 7.0, 4.8, cap)
+    im.ellipse(16, 8.9 + by, 6.8, 1.3, (cap[1], cap[2], mix(cap[2], DARK, .35)))
+    im.outline()
+    return im
+
+
+def climb4_princess(f):
+    hr, hl, fl, fr, by = CLIMB4[f]
+    sway = (fr - fl) * .35
+    im = Img(32, 32)
+    im.ellipse(16, 16 + by, 10.8, 13.5, GOLDHAIR)
+    im.poly([(10, 21 + by), (22, 21 + by), (29 + sway, 31.5), (3 + sway, 31.5)], PINK)
+    im.rect(3 + sway, 29.5, 29 + sway, 32, ("#ffd4ea", "#f98ac0", "#c03a80"), edge=None)
+    im.ellipse(16, 24.5 + by, 7.4, 4.8, PINK)
+    for x in (9, 13, 17, 21, 25):                                                  # 裙子的褶
+        im.put(int(x + sway), 29, "#d0508e")
+    _climb_arm(im, 1, hr + by, ("#ffe3c4", "#f8b98c", "#d68a5e"), sh_y=19 + by)
+    _climb_arm(im, -1, hl + by, ("#ffe3c4", "#f8b98c", "#d68a5e"), sh_y=19 + by)
+    im.ellipse(8.4, 19.5 + by, 2.6, 2.3, SLEEVE_P); im.ellipse(23.6, 19.5 + by, 2.6, 2.3, SLEEVE_P)
+    im.ellipse(16, 22.6 + by, 4, 2.4, BLUE)
+    im.ellipse(12.4, 22.4 + by, 2.2, 2.0, BLUE); im.ellipse(19.6, 22.4 + by, 2.2, 2.0, BLUE)
+    im.ellipse(16, 11.5 + by, 7.8, 7.6, GOLDHAIR)
+    for x in (12, 15, 18):                                                          # 髮絲
+        im.put(x, int(14 + by), "#c9951c"); im.put(x, int(15 + by), "#c9951c")
+    im.poly([(10.5, 6.5 + by), (11.5, 2.5 + by), (14, 5 + by), (16, 1.2 + by), (18, 5 + by), (20.5, 2.5 + by), (21.5, 6.5 + by)], YELLOW)
+    im.outline()
+    return im
+
+
+def climb4_mushroom(f):
+    hr, hl, fl, fr, by = CLIMB4[f]
+    im = Img(32, 32)
+    im.ellipse(12.5, 30 - fl * .7 + by, 3.6, 2, BROWN); im.ellipse(19.5, 30 - fr * .7 + by, 3.6, 2, BROWN)
+    im.rect(11, 26.5 - fl * .7 + by, 15, 30 - fl * .7 + by, WHITE)
+    im.rect(17, 26.5 - fr * .7 + by, 21, 30 - fr * .7 + by, WHITE)
+    im.rect(10.5, 19.5 + by, 21.5, 27.5 + by, BLUE)
+    im.rect(10.5, 26 + by, 21.5, 27.4 + by, ("#ffe08a", "#f8c81c", "#b88006"), edge=None)
+    im.ellipse(16, 11 + by, 13.6, 9.6, YELLOW)
+    im.ellipse(16, 16 + by, 12, 2.2, ("#f8c81c", "#d99a0c", "#8a5806"))
+    im.ellipse(16, 5 + by, 4.2, 2.7, WHITE)
+    im.ellipse(6.4, 11 + by, 3.1, 3.7, WHITE)
+    im.ellipse(25.6, 11 + by, 3.1, 3.7, WHITE)
+    im.ellipse(16, 12.6 + by, 3.2, 2.6, WHITE, edge=None)
+    for side, hy in ((1, hr), (-1, hl)):                                           # 手臂畫在傘蓋外側，伸出傘蓋抓住上方
+        x = 16 + side * 12.2
+        _arm_to(im, 16 + side * 6, 20 + by, x, hy + by + 1.5, SKIN, w=1.8)
+        im.ellipse(x, hy + by, 2.0, 1.9, SKIN)
+    im.outline()
+    return im
+
+
+def star3():
+    """V1.14：大一點、邊緣細一點的無敵星星（64x64：外框只有 1 像素，放大後邊緣更細）。"""
+    S = 64
+    im = Img(S, S)
+    pal = ["#e08a10", "#f4a818", "#ffc828", "#ffe25a", "#fff4a8", "#ffffff"]
+    pts = []
+    for i in range(10):
+        a = -math.pi / 2 + i * math.pi / 5
+        rr = 30.5 if i % 2 == 0 else 15.4
+        pts.append((32 + rr * math.cos(a), 34 + rr * math.sin(a)))
+    mask = set()
+    for y in range(S):
+        for x in range(S):
+            px, py = x + .5, y + .5
+            inside = False
+            j = len(pts) - 1
+            for i in range(len(pts)):
+                xi, yi = pts[i]; xj, yj = pts[j]
+                if (yi > py) != (yj > py) and px < (xj - xi) * (py - yi) / (yj - yi + 1e-9) + xi:
+                    inside = not inside
+                j = i
+            if inside:
+                mask.add((x, y))
+    for _ in range(3):                                                             # 磨圓尖角
+        mask = {p for p in mask if sum((p[0] + dx, p[1] + dy) in mask for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))) >= 3}
+    m = {(x, y): -.55 * (x + .5 - 32) / 30 - .7 * (y + .5 - 34) / 30 for (x, y) in mask}
+    _paint_shaded(im, m, pal, lo=-.8, hi=.8, outline="#d0781a")
+    for (x, y) in [(23, 17), (24, 17), (25, 17), (23, 18), (24, 18), (23, 19), (22, 20)]:
+        im.put(x, y, "#ffffff")
+    for ex in (26, 37):                                                            # 眼睛
+        for y in range(28, 37):
+            for dx in (0, 1, 2):
+                im.put(ex + dx, y, "#3a2410")
+        im.put(ex, 28, "#ffffff"); im.put(ex + 1, 28, "#ffffff"); im.put(ex, 29, "#ffffff")
+    return im
+
+
 def build():
     data = {"characters": {}, "items": {}, "tiles": {}, "climb": {}, "hidden": {}, "fx": {}, "walk": {}, "bg": {}, "ui": {}}
     data["characters"]["red"] = adventurer2(RED, BLUE, RED, "#e32d20")
@@ -2258,6 +2578,24 @@ def build():
     data["scene"]["spiky"] = spiky_ball()
     data["scene"]["fg_tuft_0"] = fg_tuft(3)
     data["scene"]["fg_tuft_1"] = fg_tuft(9)
+    data["punch"] = {                                   # V1.14：跳起單手舉拳頂方塊
+        "red": punch_adventurer(RED, BLUE, RED, "#e32d20"),
+        "green": punch_adventurer(GREEN, ("#6a8cff", "#3a56c8", "#1e2a86"), GREEN, "#2fb84a"),
+        "pink": punch_princess(),
+        "yellow": punch_mushroom(),
+    }
+    data["pull"] = {}                                   # V1.14：蹲下拔草（2 幀）
+    for f in (0, 1):
+        data["pull"][f"red_{f}"] = pull_adventurer(RED, BLUE, RED, "#e32d20", f)
+        data["pull"][f"green_{f}"] = pull_adventurer(GREEN, ("#6a8cff", "#3a56c8", "#1e2a86"), GREEN, "#2fb84a", f)
+        data["pull"][f"pink_{f}"] = pull_princess(f)
+        data["pull"][f"yellow_{f}"] = pull_mushroom(f)
+    for f in range(4):                                  # V1.14：攀爬改為 4 幀（覆蓋原本的 2 幀）
+        data["climb"][f"red_{f}"] = climb4_adventurer(RED, BLUE, RED, f)
+        data["climb"][f"green_{f}"] = climb4_adventurer(GREEN, ("#6a8cff", "#3a56c8", "#1e2a86"), GREEN, f)
+        data["climb"][f"pink_{f}"] = climb4_princess(f)
+        data["climb"][f"yellow_{f}"] = climb4_mushroom(f)
+    data["scene"]["star"] = star3()                     # V1.14：大一點、邊緣細一點
     data["gesture"] = {
         "red": adventurer_pose(RED, BLUE, RED, "#e32d20", "peace"),
         "green": adventurer_pose(GREEN, ("#6a8cff", "#3a56c8", "#1e2a86"), GREEN, "#2fb84a", "startled"),

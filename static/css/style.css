@@ -661,7 +661,7 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .piece.inpipe { visibility: hidden; }
 .fx-don { position: absolute; color: #fff; font-weight: 900; -webkit-text-stroke: .25cqw #2a1408; paint-order: stroke; text-shadow: .2cqw .2cqw 0 #0008; pointer-events: none; z-index: 9; white-space: nowrap; }
 .entry-pipe .pipe-cap { left: 0; top: 36cqw; width: 8cqw; height: 4cqw; transform: none; }
-.token.thwomp.drop.fast { animation-duration: .08s; }   /* V1.11：更高速 */
+.token.thwomp.drop.fast { animation-duration: .12s; }   /* V1.11 加速；V1.13.1 稍微放緩（0.08 → 0.12 秒） */
 .thwomp-trail { position: absolute; width: 8.6cqw; transform: translate(-50%, -50%); pointer-events: none; }
 .thwomp-trail img { width: 100%; display: block; image-rendering: pixelated; filter: brightness(1.4) saturate(.6); }
 #board.shake-hard { animation: hardshake .24s steps(8); }
@@ -809,6 +809,10 @@ img, canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 /* V1.13：球蓋姆的彩蛋（小趣聞、秘技紙條） */
 #world-stage[data-station="menu"] .wlakitu { pointer-events: auto; cursor: pointer; }
+#world-stage[data-station="menu"] .wlakitu.told { cursor: default; }   /* 紙條飛走後只剩懸停的對話 */
+#world-talk { position: absolute; inset: 0; z-index: 36; pointer-events: none; overflow: hidden; }   /* V1.14：對話框在標題（z 12）與介面之上 */
+#world-talk .wtalk { transform-origin: 0 0; animation: talkfade .16s ease-out; }
+@keyframes talkfade { from { opacity: 0; } }
 .wtalk { position: absolute; transform: translate(-100%, -100%); background: #fff; color: #111; border: 4px solid #111; border-radius: 14px; padding: 8px 16px;
   font-size: 19px; font-weight: 900; line-height: 1.45; max-width: 400px; width: max-content; z-index: 20; animation: bubblein .18s steps(3); box-shadow: 4px 4px 0 #0005; pointer-events: none; }
 .wtalk::after { content: ""; position: absolute; right: 18px; top: 100%; border: 10px solid transparent; border-top-color: #111; border-right: 0; }

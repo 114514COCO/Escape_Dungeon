@@ -89,6 +89,7 @@
       else if (p[0] === "w") src = Sprites.url("walk", `${this.char}_${p[1]}`);
       else if (p[0] === "c") src = Sprites.url("climb", `${this.char}_${p[1]}`);
       else if (p === "gesture") src = Sprites.url("gesture", this.char);
+      else if (p === "punch") src = Sprites.url("punch", this.char);          // V1.14：跳起單手舉拳頂方塊
       if (src) this.img.src = src;
     }
     at(x, y) { this.x = x; if (y !== undefined) this.y = y; this.draw(); return this; }
@@ -438,7 +439,7 @@
             rot = q < 1 ? -10 : 0;
             if (q < 1 && Math.random() < 0.35) puff(x - 30, GROUND - 6, 1, "#f0e0c0", 20);
           }
-          (HOP[c] || []).forEach(([t0, d, h]) => { if (s >= t0 && s < t0 + d) { const q = (s - t0) / d; y = GROUND - Math.sin(q * Math.PI) * h; pose = "stand"; } });
+          (HOP[c] || []).forEach(([t0, d, h]) => { if (s >= t0 && s < t0 + d) { const q = (s - t0) / d; y = GROUND - Math.sin(q * Math.PI) * h; pose = (c === "red" && t0 === 2.83) ? "punch" : "stand"; } });   // 赤帽第二跳＝舉拳頂？方塊
           dodge.forEach((t0, j) => { const tt = t0 + ORDER.indexOf(c) * 0.09; if (s >= tt && s < tt + 0.36) { y = GROUND - Math.sin(((s - tt) / 0.36) * Math.PI) * 74; pose = "stand"; } });
           const st = STUMBLE[c];
           if (st && s >= st[0] && s < st[0] + st[1]) rot = 18 * Math.sin(((s - st[0]) / st[1]) * Math.PI);
@@ -603,13 +604,16 @@
     Object.values(countBlocks).forEach((x) => x.classList.remove("chosen"));
     b.classList.add("chosen");
     try {
+      a.pose("punch");                                         // V1.14：跳起單手舉拳頂方塊
       await R.tween(200, (k) => a.at(a.x, GROUND - Math.sin(k * Math.PI / 2) * 76), EASE.out);
       b.animate([{ transform: "translate(-50%, 0)" }, { transform: "translate(-50%, -14px)" }, { transform: "translate(-50%, 0)" }], { duration: fast() ? 1 : 220 });
       const c = coin(layers.main.el, a.x - 18, 330, 36);
       c.animate([{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(-80px)", opacity: 0 }], { duration: fast() ? 1 : 600, fill: "forwards" }).onfinish = () => c.remove();
       await R.tween(220, (k) => a.at(a.x, GROUND - 76 + 76 * k), EASE.in);
+      a.pose("stand");
       await R.sleep(250);
     } catch (e) { /* */ }
+    a.pose("stand");
     a.at(a.x, GROUND);
   }
   function toSelect() {
@@ -836,7 +840,7 @@
   }
   async function bonk(R, s2) {
     const a = s2.a;
-    a.pose("stand");
+    a.pose("punch");                                          // V1.14：跳起舉拳頂到隱形磚塊
     const x0 = s2.x, y0 = GROUND, x1 = BLOCK.x + 24, y1 = BLOCK.y + 48 + 96;
     await R.tween(260, (k) => a.at(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k), EASE.out);
     const blk = layers.props.bonk;
@@ -849,6 +853,7 @@
     await R.sleep(520);
     b.remove();
     a.el.classList.add("falling-in");
+    a.pose("stand");
     await R.tween(1000, (k) => { a.rot = k * 30; a.at(x1 + 30 * k, y1 + k * k * 560); }, EASE.lin);
     s2.done = true;
     s2.mode = "gone";
@@ -883,9 +888,10 @@
     layers.props.bonk.classList.remove("shown");
   }
   // -------------------------------------------------------------- V1.13 彩蛋：球蓋姆的小趣聞與秘技紙條
-  const NOTE_KEY = "escape_lakitu_note";                  // "" 還沒聽過／"missed" 沒接到／"caught" 接到了（存在瀏覽器裡：機會只有一次）
-  const noteState = () => { try { return localStorage.getItem(NOTE_KEY) || ""; } catch (e) { return ""; } };
-  const setNoteState = (v) => { try { localStorage.setItem(NOTE_KEY, v); } catch (e) { /* 隱私模式：只在這次有效 */ } };
+  // "" 還沒聽過／"missed" 沒接到／"caught" 接到了。V1.13.1：不存檔，重新整理網頁就能再挑戰一次
+  let eggResult = "";
+  const noteState = () => eggResult;
+  const setNoteState = (v) => { eggResult = v; lak.classList.toggle("told", !!v); };
   const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const EGG_LINES = [
     "傳說中，蘑菇王國曾有過一位狡詐的傢伙",
@@ -898,13 +904,33 @@
   let egg = false, hoverBub = null, eggNote = null;
   /** 標題已經出現、還在主畫面（不是開場中、也還沒進入選人數／選角）時，球蓋姆才理你。 */
   function lakReady() { return station === "menu" && !introRunning && !egg && titleEl.classList.contains("in") && lak.style.display !== "none"; }
+  /** 球蓋姆的對話框。V1.14：放在整個場景最上面的一層（不會被標題擋住），每一格畫面依球蓋姆在螢幕上的位置與大小對齊。 */
+  let talkLayer = null;
   function talk(text, cls) {
-    const b = div("wtalk" + (cls ? " " + cls : ""), layers.main.el, { left: (LAK_MENU.x - 64) + "px", top: (LAK_MENU.y - 58) + "px" });
+    if (!talkLayer || !talkLayer.isConnected) {
+      talkLayer = document.createElement("div");
+      talkLayer.id = "world-talk";
+      document.getElementById("screen-world").appendChild(talkLayer);
+    }
+    const b = div("wtalk" + (cls ? " " + cls : ""), talkLayer);
     b.textContent = text;
+    const host = document.getElementById("screen-world");
+    const place = () => {
+      if (!b.isConnected) return;
+      const lr = lak.getBoundingClientRect(), hr = host.getBoundingClientRect();
+      const k = lr.width / 168;                                      // 球蓋姆在畫面上的縮放（舞台縮放 × 鏡頭拉近）
+      const cx = lr.left + lr.width / 2 - hr.left, cy = lr.top + lr.height / 2 - hr.top;
+      b.style.left = (cx - 64 * k) + "px"; b.style.top = (cy - 58 * k) + "px";
+      b.style.transform = `scale(${k.toFixed(3)}) translate(-100%, -100%)`;
+      requestAnimationFrame(place);
+    };
+    place();
     return b;
   }
+  /** 游標停在球蓋姆身上時冒出的話：還沒聽過故事時邀請你；紙條飛走之後，改成針對你有沒有接到紙條的回應。 */
+  const HOVER_LINES = { "": "想聽我說個小趣聞嗎？", missed: "可惜了可惜了，我已經盡到告知義務了！", caught: "好好發揮這個能力吧" };
   function lakHover(on) {
-    if (on && lakReady()) { if (!hoverBub) hoverBub = talk("想聽我說個小趣聞嗎？", "hover"); }
+    if (on && lakReady()) { if (!hoverBub) hoverBub = talk(HOVER_LINES[noteState()] || HOVER_LINES[""], "hover"); }
     else if (hoverBub) { hoverBub.remove(); hoverBub = null; }
   }
   /** 等玩家點一下（畫面任何地方，或 Enter／空白鍵）才繼續。 */
@@ -922,19 +948,17 @@
     });
   }
   async function lakituEgg() {
-    if (!lakReady()) return;
+    if (!lakReady() || noteState()) return;                        // 紙條飛走之後，點他不再有反應（回應改由游標懸停顯示）
     egg = true; lakHover(false); stopIdle();
     station = "egg"; showUi("none");
     titleEl.classList.add("egg-hide");
-    const st = noteState();
     try {
       setCam(LAK_MENU.x - 170, 1.8, LAK_MENU.y - 10, 3);              // 鏡頭先拉近到球蓋姆身上
       await realSleep(650);
-      const lines = st === "missed" ? ["可惜了可惜了，我已經盡到告知義務了！"] : (st === "caught" ? ["好好發揮這個能力吧"] : EGG_LINES);
-      for (const t of lines) { const b = talk(t, "story"); await waitAdvance(); b.remove(); }
+      for (const t of EGG_LINES) { const b = talk(t, "story"); await waitAdvance(); b.remove(); }
       setCam(2380, CAM.menu, CAMY.menu, 3);                              // 拉回主畫面
-      await realSleep(st ? 450 : 700);
-      if (!st) await throwNote();
+      await realSleep(700);
+      await throwNote();
     } finally {
       titleEl.classList.remove("egg-hide");
       station = "menu"; showUi("menu");

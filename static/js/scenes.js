@@ -338,6 +338,7 @@
       if (confetti) { confetti.width = window.innerWidth; confetti.height = window.innerHeight; }
     }
     const parts = [];
+    let lastConfetti = 0;
     function frame(now) {
       cam += (camTarget - cam) * 0.07;
       const eleft = cam - vw / 2;
@@ -345,13 +346,19 @@
       eLayers.forEach(([L, f]) => { L.style.transform = `translateX(${(eleft * (1 - f)).toFixed(1)}px)`; });
       // 彩帶
       const w = window.innerWidth, h = window.innerHeight;
-      if (confettiOn && parts.length < 260) for (let i = 0; i < 4; i++) parts.push({ x: Math.random() * w, y: -20, vx: (Math.random() - 0.5) * 60, vy: 80 + Math.random() * 120, r: Math.random() * 6, vr: (Math.random() - 0.5) * 8, c: ["#ff4a4a", "#ffd23f", "#4ad06a", "#4a8cff", "#ff7ad0", "#ffffff"][Math.floor(Math.random() * 6)], s: 6 + Math.random() * 6, ph: Math.random() * 6 });
+      // V1.14：彩帶持續、慢慢地從空中飄落，數量不多（約每 0.3 秒一片，同時最多約 36 片）
+      if (confettiOn && parts.length < 36 && now - lastConfetti > 300) {
+        lastConfetti = now;
+        parts.push({ x: Math.random() * w, y: -20, vx: (Math.random() - 0.5) * 30, vy: 38 + Math.random() * 30, r: Math.random() * 6, vr: (Math.random() - 0.5) * 3,
+          c: ["#ff4a4a", "#ffd23f", "#4ad06a", "#4a8cff", "#ff7ad0", "#ffffff"][Math.floor(Math.random() * 6)], s: 8 + Math.random() * 6, ph: Math.random() * 6 });
+      }
       cctx.clearRect(0, 0, w, h);
       for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i];
-        p.ph += 0.05; p.x += (p.vx + Math.sin(p.ph) * 40) / 60; p.y += p.vy / 60; p.r += p.vr / 60;
+        p.ph += 0.035; p.x += (p.vx + Math.sin(p.ph) * 34) / 60; p.y += p.vy / 60; p.r += p.vr / 60;
         if (p.y > h + 20) { parts.splice(i, 1); continue; }
-        cctx.save(); cctx.translate(p.x, p.y); cctx.rotate(p.r); cctx.fillStyle = p.c; cctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); cctx.restore();
+        const flip = Math.abs(Math.cos(p.ph * 2.2));                               // 翻面：寬度忽大忽小，看起來在空中翻轉
+        cctx.save(); cctx.translate(p.x, p.y); cctx.rotate(p.r); cctx.fillStyle = p.c; cctx.fillRect(-p.s / 2 * flip, -p.s / 4, p.s * flip, p.s / 2); cctx.restore();
       }
       // 無敵星星：在畫面四邊反彈
       const dt = 1 / 60;
@@ -379,7 +386,7 @@
         const el = div("estar", fxLayer);
         el.appendChild(Sprites.img("scene", "star"));
         el.style.animationDelay = (-Math.random() * 1.2) + "s";
-        const size = 48 + Math.random() * 24;
+        const size = 84 + Math.random() * 30;                                       // V1.14：大一點（原本 48～72）
         el.style.width = size + "px";
         stars.push({ el, size, x: 40 + Math.random() * (w - 80), y: -40 - Math.random() * 200, vx: (Math.random() < 0.5 ? -1 : 1) * (160 + Math.random() * 220), vy: 0, rot: 0, vr: (Math.random() - 0.5) * 400 });
       }
@@ -422,7 +429,7 @@
         await R.sleep(500);
         // 1. 從藤蔓爬上來
         let f = 0;
-        const climb = setInterval(() => a.pose("c" + (f++ % 2)), 150);
+        const climb = setInterval(() => a.pose("c" + (f++ % 4)), 110);   // V1.14：4 幀攀爬
         a.at(VINE_X, H + 120);
         await R.tween(2000, (k) => a.at(VINE_X, H + 120 + (CLOUD_Y - 150 - H - 120) * k), EASE.out).finally(() => clearInterval(climb));
         a.pose("stand");
@@ -459,7 +466,7 @@
         if (e !== ABORT) throw e;
       }
     }
-    return { open, stop, play, finale, starCount: () => stars.length, stars: () => stars, CASTLE_X };
+    return { open, stop, play, finale, starCount: () => stars.length, stars: () => stars, confettiCount: () => parts.length, CASTLE_X };
   })();
 
   window.Scenes = { PixelFont, Transition, EndingScene, W, H, GROUND, GAP0, GAP1 };

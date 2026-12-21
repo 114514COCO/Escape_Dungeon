@@ -62,7 +62,8 @@ def suite(page):
     orders = {tuple(sorted(range(4), key=lambda i: t[i])) for t in tops}
     check("主畫面：同一時間四人的高度不同（最多差 > 3px）", spread > 3, round(spread, 1))
     check("主畫面：誰在上誰在下的順序隨時間改變（≥ 4 種順序）", len(orders) >= 4, len(orders))
-    check("主畫面：輕晃只動圖片，角色與影子留在原位", page.evaluate("World.info().actors.every((a, i) => Math.abs(a.x - World.EDGE(i)) < 1 && Math.abs(a.y - World.GROUND) < 1)"))
+    # 主畫面的待機小動作（探頭、推擠）會讓角色左右挪一下，所以只檢查：輕晃的動畫在圖片上，角色本身的高度（腳下＝影子）一直在地面
+    check("主畫面：輕晃只動圖片，角色與影子留在原位", page.evaluate("World.info().actors.every((a) => Math.abs(a.y - World.GROUND) < 1) && [...document.querySelectorAll('.wactor')].every((e) => getComputedStyle(e).animationName === 'none')"))
 
     # ================= 3. 地宮背景 =================
     skip_on(page, True)

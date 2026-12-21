@@ -295,7 +295,8 @@
       this.pieces[p.id] = d;
     }
 
-    /** pose：'stand' 站姿；'0'／'1' 攀爬（背面）；'w0'／'w1' 側面走路（朝右；flip 時鏡像＝朝左）。 */
+    /** pose：'stand' 站姿；'0'～'3' 攀爬（背面，V1.14 起 4 幀）；'w0'／'w1' 側面走路（朝右；flip 時鏡像＝朝左）；
+     *  'punch' 跳起單手舉拳頂方塊；'pull0'／'pull1' 蹲下拔草（V1.14）。 */
     setPose(pid, pose, flip) {
       const d = this.pieces[pid];
       if (!d) return;
@@ -304,6 +305,8 @@
       let want;
       if (pose === "stand") want = this.sprites.url("characters", ch);
       else if (pose[0] === "w") want = this.sprites.url("walk", `${ch}_${pose[1]}`);
+      else if (pose === "punch") want = this.sprites.url("punch", ch);
+      else if (pose.startsWith("pull")) want = this.sprites.url("pull", `${ch}_${pose[4]}`);
       else want = this.sprites.url("climb", `${ch}_${pose}`);
       if (img.src !== want) img.src = want;
       img.classList.toggle("flip", !!flip);
@@ -739,10 +742,12 @@
       for (const node of path) {
         const dx = node.col - prev.col;
         this.pos[pid] = { row: node.row, col: node.col };
-        if (node.climb) {                                    // 爬梯子：垂直移動 + 攀爬動作（手腳輪流）
-          this.setPose(pid, String(f++ % 2));
+        if (node.climb) {                                    // 爬梯子：垂直移動 + 攀爬動作（V1.14：手腳輪流 4 幀，持續循環）
+          this.setPose(pid, String(f++ % 4));
           this.layoutPieces();
+          const cyc = setInterval(() => this.setPose(pid, String(f++ % 4)), 105);
           await sleep(dt * 1.7);
+          clearInterval(cyc);
         } else {
           this.setPose(pid, "w" + (g++ % 2), dx < 0);        // 左右走路：朝移動方向，向左＝鏡像
           this.layoutPieces();
@@ -784,7 +789,8 @@
       this.pos[pid] = Object.assign({}, this.cellCoord[s.to]);
       this.layoutPieces();
       let f = 0;
-      const timer = setInterval(() => this.setPose(pid, String(f++ % 2)), 140);   // 攀爬動作
+      this.setPose(pid, "0");
+      const timer = setInterval(() => this.setPose(pid, String(++f % 4)), 105);  // 攀爬動作（V1.14：4 幀）
       await sleep(1580);
       clearInterval(timer);
       d.classList.remove("vineclimb");
@@ -963,7 +969,7 @@
       await sleep(120);
       // 角色起跳（跳到剛好頂到方塊）
       const jump = Math.max(1.2, head - (yUp + 2.2));
-      if (d) this.hop(d, 380, jump);
+      if (d) { this.setPose(s.player, "punch"); this.hop(d, 380, jump); }    // V1.14：跳起單手舉拳頂方塊
       await sleep(190);
       // 頂到：方塊往上彈、震動，噴出道具
       t.animate([{ transform: `${B} translateY(0) rotate(0)` }, { transform: `${B} translateY(${-1.4 * this.px()}px) rotate(-4deg)`, offset: 0.3 },
@@ -980,7 +986,9 @@
           { transform: `translate(-50%, -50%) translateY(${-9 * this.px()}px) scale(.9)`, opacity: 0 }],
         { duration: 1100, easing: "ease-out", fill: "forwards" }).onfinish = () => it.remove();
       }
-      await sleep(420);
+      await sleep(200);
+      if (d) this.setPose(s.player, "stand");                // 落地
+      await sleep(220);
       // 方塊消失（縮小＋閃光）
       t.animate([{ transform: `${B} scale(1)`, opacity: 1 }, { transform: `${B} scale(1.25)`, opacity: 1, offset: 0.3 },
         { transform: `${B} scale(0)`, opacity: 0 }], { duration: 320, easing: "ease-in", fill: "forwards" }).onfinish = () => t.remove();
@@ -1019,10 +1027,21 @@
       this.camFocusCell(s.cell);                             // 鎖定在草上
       const c = this.cellCoord[s.cell];
       const sp = this.sproutEls[s.cell];
-      if (sp) sp.classList.add("pull");
-      this.fxDust(c.col * 10 + 5, c.row * 10 + 9, { n: 10, spread: 4 });
-      await sleep(520);
       const d = this.pieces[s.player];
+      // V1.14：蹲下、雙手抓住草，用力往後拉好幾下（2 幀交替＋身體抖動），草被拉長，最後「啵」一聲拔起來
+      if (d) this.setPose(s.player, "pull0");
+      await sleep(260);
+      if (sp) sp.classList.add("pull");
+      const spr = d && d.querySelector(".sprite");
+      for (let i = 0; i < 4; i++) {
+        if (d) this.setPose(s.player, i % 2 ? "pull0" : "pull1");
+        if (spr) spr.animate([{ transform: "translateX(0)" }, { transform: `translateX(${(i % 2 ? -1 : 1) * 0.25 * this.px()}px)` }, { transform: "translateX(0)" }], { duration: 160 });
+        if (i % 2) this.fxDust(c.col * 10 + 5, c.row * 10 + 9.4, { n: 4, spread: 2.5 });
+        await sleep(170);
+      }
+      if (d) this.setPose(s.player, "pull1");
+      this.fxDust(c.col * 10 + 5, c.row * 10 + 9, { n: 12, spread: 4.5 });
+      await sleep(120);
       const f = el("div", "flying", this.fx);
       f.style.width = cq(4.2);
       f.appendChild(this.sprites.img("hidden", s.item));
@@ -1033,6 +1052,7 @@
       await tween(620, (k) => { f.style.left = cq(x + (hx - x) * k); f.style.top = cq(y0 + (hy - y0) * k - Math.sin(k * Math.PI) * 4); }, EASE.out);
       f.remove();
       this.fxStar(hx, hy, "✦");
+      if (d) this.setPose(s.player, "stand");
       this.hop(d, 260, 1.6);
       this.camFollow(s.player);
     }
@@ -1377,7 +1397,7 @@
         wd.classList.add("moving");
         wd.style.transition = "none";
         let f = 0;
-        const climber = setInterval(() => this.setPose(win, String(f++ % 2)), 150);
+        const climber = setInterval(() => this.setPose(win, String(f++ % 4)), 110);   // V1.14：4 幀攀爬
         wd.style.left = cq(from.x - 2);
         await tween(2200, (k) => { wd.style.top = cq(from.y - k * 50); }, EASE.in);
         clearInterval(climber);
@@ -1414,14 +1434,14 @@
       // 咚咚高速砸下、間隔很短；每一下都震動並噴濺大量粒子
       const T0 = performance.now();                                             // V1.11：照固定的時間表砸下（不因特效累積延遲）
       for (let i = 0; i < targets.length; i++) {
-        const wait = T0 + i * 190 - performance.now();
+        const wait = T0 + i * 230 - performance.now();                        // V1.13.1：稍微放緩（每 0.19 → 0.23 秒一個）
         if (wait > 0) await sleep(wait);
         const cell = targets[i];
         if (this.thwompEls[cell]) { this.thwompEls[cell].remove(); delete this.thwompEls[cell]; }
         const t = this.makeThwomp(cell, win, true);
         t.classList.add("fast");
         this.thwompTrail(cell);                                                // V1.11：高速下墜的拖影
-        await sleep(80);
+        await sleep(120);
         const c = this.cellCoord[cell], cx = c.col * 10 + 5, cy = c.row * 10 + 8.4;
         this.fxSplash(cx, cy);
         this.fxDust(cx, cy, { n: 34, spread: 11, colors: ["#d0d0e0", "#8a8aa0", "#f0b060", "#a8501a", "#5a5a70"] });
@@ -1441,54 +1461,110 @@
       await sleep(450);
       // 4. 崩塌：每個元素以重力往下掉（下層先垮、上層隨後），落在地上依高度圖堆疊，只輕微傾斜
       const root = this.root, br = root.getBoundingClientRect(), k = br.width / 100;
-      Object.values(this.pieces).forEach((d) => { d.style.zIndex = 60; });      // 角色永遠在最上層
+      // V1.14：量位置用螢幕上的大小（k），但位移要用地圖自己的 CSS 像素（kL）——鏡頭有縮放時兩者不同，
+      //        以前混用，導致廢墟落點和計算的不一樣（有的懸空、有的陷進地板）
+      const kL = (root.offsetWidth || br.width) / 100;
+      Object.values(this.pieces).forEach((d) => { d.style.zIndex = 900; });     // 角色永遠在最上層（廢墟的圖層到 300 左右）
       this.tokens.style.zIndex = 50; this.fx.style.zIndex = 55;                 // 角色所在的圖層也要高於掉落的格子
       const FLOOR = this.geo.groundFeet;
-      const BIN = 2, bins = new Array(Math.ceil(140 / BIN)).fill(0);          // x 從 -20 到 120（cqw）
-      const binOf = (x) => Math.max(0, Math.min(bins.length - 1, Math.floor((x + 20) / BIN)));
+      // V1.14.1：廢墟堆成「中間高、兩側低」的小丘，每一塊都隨機斜斜地卡在一起。
+      //  ・先排好小丘的「槽位」：最底層最寬（約 15 格），往上每層變窄，上下層錯開半格（像砌磚，每一塊都被下面兩塊撐住），
+      //    左右互相重疊兩成、上下重疊三成多，看起來是互相嵌住的碎石堆；
+      //  ・大塊（地圖格、咚咚、？方塊…）依掉落順序由下往上填，每塊挑同一層裡離自己原本位置最近的槽位，加上隨機傾斜與些微偏移；
+      //  ・細長的東西（藤蔓、梯子、管身）最先倒下平躺在最底下；薄片與小東西（管口、數字、標籤）最後落在小丘表面，跟著坡度傾斜。
+      const isTall = (p) => p.h > p.w * 2.2;
       const parts = [...root.querySelectorAll(".tile.cell, .ladder, .pipe-body, .pipe-cap, .vine-body, .vine-top, .goal-vine, .goal-sign, .lbl-num, .lbl-chip, .lbl-sprite, .lbl-start, .token:not(.piece)")]
         .map((e) => {
           const r = e.getBoundingClientRect();
           if (!r.width) return null;
-          return { e, x: (r.left - br.left) / k, y: (r.top - br.top) / k, w: r.width / k, h: r.height / k };
-        }).filter(Boolean)
-        .sort((p1, p2) => (p2.y + p2.h) - (p1.y + p1.h));                        // 下面的先掉
+          const p = { e, x: (r.left - br.left) / k, y: (r.top - br.top) / k, w: r.width / k, h: r.height / k };
+          p.tall = isTall(p);
+          p.block = !p.tall && Math.min(p.w, p.h) >= 7;                          // 夠厚的方塊才當小丘的骨架
+          p.big = p.block;
+          return p;
+        }).filter(Boolean);
+      const rank = (p) => (p.tall ? 0 : (p.block ? 1 : 2));
+      parts.sort((a, b) => (rank(a) - rank(b)) || ((b.y + b.h) - (a.y + a.h)));   // 細長的 → 方塊（下面的先掉）→ 小東西
+      // 小丘的槽位
+      const blocks = parts.filter((p) => p.block);
+      const SPAN = 8, LAYER_H = 6.4, MIDX = 50 + (Math.random() - 0.5) * 6;
+      const counts = [];
+      { let left = blocks.length, c = 15; while (left > 0) { const n = Math.min(left, Math.max(1, c)); counts.push(n); left -= n; c -= 3; } }   // 每層少 3 格：圓圓的丘頂
+      const slots = counts.map((n, L) => {
+        const row = [];
+        for (let q = 0; q < n; q++) row.push({ L, x: MIDX + (q - (n - 1) / 2) * SPAN + (Math.random() - 0.5) * 2.4, yb: L * LAYER_H + Math.random() * 0.8, used: false });
+        return row;
+      });
+      let layer = 0;
+      blocks.forEach((p) => {                                                    // 依掉落順序由下往上，挑這一層最近的空槽
+        while (layer < slots.length && slots[layer].every((sl) => sl.used)) layer++;
+        const row = slots[Math.min(layer, slots.length - 1)];
+        const cx0 = p.x + p.w / 2;
+        let best = null;
+        row.forEach((sl) => { if (!sl.used && (!best || Math.abs(sl.x - cx0) < Math.abs(best.x - cx0))) best = sl; });
+        best = best || row[0];
+        best.used = true;
+        p.slot = best;
+      });
+      const surfaceAt = (x) => {                                                 // 小丘表面（給小東西落腳）
+        let t = 0;
+        blocks.forEach((b) => { if (b.slot && Math.abs(x - b.slot.x) < b.w * 0.45) t = Math.max(t, b.slot.yb + b.h * 0.9); });
+        return t;
+      };
       const G = 60;                                                              // 重力（cqw/s²，故意放慢）
+      const DEG = Math.PI / 180;
       const anims = parts.map((p, i) => {
-        const big = p.w * p.h > 30;
-        const tall = p.h > p.w * 2.2;                                            // 管子、藤蔓、梯子這類細長的東西會倒下
-        const drift = (Math.random() - 0.5) * (big ? 4 : 8);
-        const cx = p.x + p.w / 2 + drift;
-        const fw = tall ? Math.min(p.h, 18) : p.w;                                 // 倒下後佔的寬度
-        const b0 = binOf(cx - fw / 2), b1 = binOf(cx + fw / 2);
-        let top = 0;
-        for (let b = b0; b <= b1; b++) top = Math.max(top, bins[b]);
-        if (big) {                                                                 // 只有大塊的會把廢墟堆高；碎片只落在表面
-          const thick = (tall ? p.w : Math.min(p.h, p.w)) * 0.3;
-          for (let b = b0; b <= b1; b++) bins[b] = Math.min(top + thick, 22);
+        const cx0 = p.x + p.w / 2;
+        let cx, Hc, w = p.w, h = p.h, rotCss;
+        if (p.tall) {                                                            // 平躺在地板上（稍微歪一點）
+          cx = Math.max(-14, Math.min(114, cx0 + (Math.random() - 0.5) * 16));
+          const phi = (Math.random() - 0.5) * 6 * DEG;
+          w = p.h; h = p.w;
+          Hc = h / 2 + Math.abs(Math.sin(phi)) * w / 2;
+          rotCss = (Math.random() < 0.5 ? 90 : -90) - phi / DEG;
+        } else if (p.block) {
+          const sl = p.slot;
+          const lim = sl.L === 0 ? 12 : 24;                                       // 最底層傾斜小一點（不會插進地板）
+          const side = (sl.x - MIDX) / 60;                                        // 小丘左半邊往左倒、右半邊往右倒的傾向
+          const phiDeg = Math.max(-lim, Math.min(lim, (Math.random() - 0.5) * 2 * lim - side * 10));
+          const phi = phiDeg * DEG;
+          cx = sl.x;
+          Hc = sl.yb + (h / 2) * Math.cos(phi) + (sl.L === 0 ? (w / 2) * Math.abs(Math.sin(phi)) : 0);
+          rotCss = -phiDeg;
+        } else {                                                                 // 小東西：落在附近的表面上
+          cx = Math.max(-14, Math.min(114, cx0 + (Math.random() - 0.5) * 14));
+          const top = surfaceAt(cx);
+          const phiDeg = (Math.random() - 0.5) * 36;
+          Hc = Math.max(h / 2, top - 1.2 + h / 2);
+          rotCss = -phiDeg;
         }
-        const half = tall ? p.w / 2 : p.h / 2;
-        const restY = FLOOR - top - half - (p.y + p.h / 2);                        // 中心要移動的距離
+        const drift = cx - cx0;
+        const restY = FLOOR - Hc - (p.y + p.h / 2);                               // 中心要往下移動的距離
         const fall = Math.max(1, restY);
         const t = Math.sqrt(2 * fall / G) * 1000;
-        const rot = tall ? (Math.random() < 0.5 ? -1 : 1) * (78 + Math.random() * 14) : (Math.random() - 0.5) * (big ? 34 : 70);
-        const delay = (70 - (p.y + p.h)) * 22 + Math.random() * 260;
+        const delay = p.tall ? Math.random() * 220 : (p.block ? p.slot.L * 260 + Math.random() * 380 : 1700 + Math.random() * 900);
         const base = getComputedStyle(p.e).transform;
         const b0s = base === "none" ? "" : base + " ";
-        p.e.style.zIndex = 20;
+        p.e.style.transformOrigin = "50% 50%";                                    // 以中心旋轉，落點才會和計算的一樣
+        p.e.style.zIndex = p.tall ? 19 : (p.block ? 20 + p.slot.L * 20 + Math.floor(Math.random() * 10) : 200 + i);   // 上層的疊在前面
+        p.rest = { cx, top: Hc - h / 2, thick: h, fw: w, big: p.big, rot: rotCss, layer: p.block ? p.slot.L : -1 };
+        const spin = (Math.random() - 0.5) * 70;                                  // 掉落途中多轉一點，落地時轉回最後的角度
         const kf = [];
         const steps = 10;
-        for (let j = 0; j <= steps; j++) {                                        // 自由落體：位移與時間平方成正比
+        for (let j = 0; j <= steps; j++) {                                        // 自由落體：垂直位移與時間平方成正比；水平是被震飛的拋物線
           const q = j / steps;
-          kf.push({ offset: q * 0.86, transform: `${b0s}translate(${drift * q * k}px, ${restY * q * q * k}px) rotate(${rot * q * 0.7}deg)` });
+          kf.push({ offset: q * 0.86, transform: `${b0s}translate(${drift * q * kL}px, ${restY * q * q * kL}px) rotate(${rotCss * q + spin * Math.sin(q * Math.PI)}deg)` });
         }
-        kf.push({ offset: 0.93, transform: `${b0s}translate(${drift * k}px, ${(restY - Math.min(1.2, fall * 0.04)) * k}px) rotate(${rot * 0.9}deg)` });   // 落地小彈跳
-        kf.push({ offset: 1, transform: `${b0s}translate(${drift * k}px, ${restY * k}px) rotate(${rot}deg)` });
+        kf.push({ offset: 0.93, transform: `${b0s}translate(${drift * kL}px, ${(restY - Math.min(1.2, fall * 0.04)) * kL}px) rotate(${rotCss * 1.06}deg)` });   // 落地小彈跳
+        kf.push({ offset: 1, transform: `${b0s}translate(${drift * kL}px, ${restY * kL}px) rotate(${rotCss}deg)` });
         const an = p.e.animate(kf, { duration: t / 0.86, delay: Math.max(0, delay), easing: "linear", fill: "forwards" });
         p.endMs = Math.max(0, delay) + t / 0.86;
-        if (big && i % 3 === 0) setTimeout(() => this.fxDust(cx, FLOOR - top, { n: 5, spread: 4, colors: ["#d0d0e0", "#8a8aa0", "#a8501a"] }), Math.max(0, delay) + t);
+        if (p.block && i % 3 === 0) setTimeout(() => this.fxDust(cx, FLOOR - (Hc - h / 2), { n: 5, spread: 4, colors: ["#d0d0e0", "#8a8aa0", "#a8501a"] }), Math.max(0, delay) + t);
         return an.finished.catch(() => {});
       });
+      this.ruins = parts.map((p) => Object.assign({ cls: p.e.className }, p.rest));   // 給測試檢查：每一塊的落點
+      this.ruinsEls = parts.map((p) => p.e);
+      this.ruinsFloor = FLOOR;
       // V1.11：崩塌期間的鏡頭晃動由小而大再變小（長度＝整個崩塌的時間）
       this.collapseMs = Math.max(1500, ...parts.map((p) => p.endMs || 0));
       this.camShake(this.collapseMs, 3.4, { env: "swell", hz: 24 });

@@ -28,16 +28,16 @@ def center(page, sel):
 
 
 def talks(page):
-    return page.evaluate("[...document.querySelectorAll('#world-stage .wtalk')].map((b) => b.textContent)")
+    return page.evaluate("[...document.querySelectorAll('#screen-world .wtalk')].map((b) => b.textContent)")
 
 
 def info(page):
     return page.evaluate("World.info()")
 
 
-def to_menu(page, note=None):
+def to_menu(page):
     page.goto(C.URL)
-    page.evaluate("localStorage.setItem('escape_skip_intro', '1')" + (f"; localStorage.setItem('escape_lakitu_note', '{note}')" if note is not None else ""))
+    page.evaluate("localStorage.setItem('escape_skip_intro', '1')")
     page.goto(C.URL)
     page.wait_for_function("window.World && World.station() === 'menu' && !World.isIntro()", timeout=8000)
     page.wait_for_timeout(500)
@@ -59,7 +59,7 @@ def suite(page):
 
     # ================= 1. 懸停提示：只在標題出現後的主畫面有效 =================
     page.goto(C.URL)
-    page.evaluate("localStorage.removeItem('escape_skip_intro'); localStorage.removeItem('escape_lakitu_note')")
+    page.evaluate("localStorage.removeItem('escape_skip_intro')")
     page.goto(C.URL)
     page.wait_for_function("World.isIntro() && World.info().lakitu && World.info().cam.x > 1500", timeout=10000)
     page.wait_for_timeout(300)
@@ -87,7 +87,7 @@ def suite(page):
     check("選角階段：點球蓋姆也沒有反應", talks(page) == [] and info(page)["station"] == "select")
 
     # ================= 2. 點球蓋姆：拉近、六句故事、拋出紙條，7 秒沒接住就漂走 =================
-    to_menu(page, "")
+    to_menu(page)
     m0 = info(page)
     click_lakitu(page)
     page.wait_for_timeout(800)
@@ -118,24 +118,32 @@ def suite(page):
     page.wait_for_function("!World.info().noteFlying", timeout=9000)
     page.wait_for_function("World.station() === 'menu' && !World.info().egg", timeout=5000)
     check("7 秒內沒接住：紙條漂走，回到主畫面（標題、按鈕回來）", info(page)["note"] == "missed" and page.evaluate("document.querySelector('#world-menu').classList.contains('on')"))
-    click_lakitu(page)
-    page.wait_for_timeout(800)
-    check("沒接住之後再點球蓋姆：拉近並只說「可惜了可惜了，我已經盡到告知義務了！」",
-          talks(page) == ["可惜了可惜了，我已經盡到告知義務了！"] and info(page)["camT"]["z"] > 1.5, talks(page))
-    advance(page)
-    page.wait_for_function("World.station() === 'menu' && !World.info().egg", timeout=5000)
-    page.wait_for_timeout(300)
-    check("再點一下：回到主畫面，不會再拋紙條", not info(page)["noteFlying"] and info(page)["camT"]["z"] < 1.1)
+    x, y = center(page, ".wlakitu")
+    page.mouse.move(x, y); page.wait_for_timeout(300)
+    check("沒接住之後：游標停在球蓋姆身上，冒出「可惜了可惜了，我已經盡到告知義務了！」", talks(page) == ["可惜了可惜了，我已經盡到告知義務了！"], talks(page))
+    page.screenshot(path=f"{DOCS}/v113_hover_missed.png")
+    page.mouse.move(x - 400, y + 300); page.wait_for_timeout(200)
+    check("游標移開：對話框消失", talks(page) == [])
+    page.mouse.click(x, y); page.wait_for_timeout(800)
+    i3 = info(page)
+    check("沒接住之後點球蓋姆：沒有反應（不拉近、不再說故事、不再拋紙條）", not i3["egg"] and i3["camT"]["z"] < 1.1 and not i3["noteFlying"] and talks(page) in ([], ["可惜了可惜了，我已經盡到告知義務了！"]), (i3["camT"], talks(page)))
+    page.mouse.move(5, 5)
     page.reload()
     page.wait_for_function("World.station() === 'menu'", timeout=8000)
     page.wait_for_timeout(400)
-    click_lakitu(page); page.wait_for_timeout(800)
-    check("重新整理後機會也不會重來（仍然只說「可惜了…」）", talks(page) == ["可惜了可惜了，我已經盡到告知義務了！"])
-    advance(page)
-    page.wait_for_function("World.station() === 'menu' && !World.info().egg", timeout=5000)
+    check("不存檔：重新整理後重來（狀態清空）", info(page)["note"] == "")
+    x, y = center(page, ".wlakitu")
+    page.mouse.move(x, y); page.wait_for_timeout(300)
+    check("重新整理後：懸停又是「想聽我說個小趣聞嗎？」", talks(page) == ["想聽我說個小趣聞嗎？"], talks(page))
+    page.mouse.click(x, y); page.wait_for_timeout(800)
+    check("重新整理後：點球蓋姆可以重新聽故事、再挑戰一次", talks(page) == [LINES[0]] and info(page)["camT"]["z"] > 1.5, talks(page))
+    for _ in range(6):
+        advance(page)
+    page.wait_for_function("World.info().noteFlying", timeout=4000)
+    page.wait_for_function("World.station() === 'menu' && !World.info().egg", timeout=12000)
 
     # ================= 3. 接住紙條：飛向鏡頭貼在中央，再點一下自燃成焦炭 =================
-    to_menu(page, "")
+    to_menu(page)
     click_lakitu(page)
     page.wait_for_timeout(800)
     for _ in range(6):
@@ -161,12 +169,14 @@ def suite(page):
     page.screenshot(path=f"{DOCS}/v113_note_burn.png")
     page.wait_for_function("!document.getElementById('note-overlay') && World.station() === 'menu' && !World.info().egg", timeout=5000)
     check("燒完：紙條消失、回到主畫面", page.evaluate("document.querySelector('#world-menu').classList.contains('on')"))
-    click_lakitu(page); page.wait_for_timeout(800)
-    check("接到之後再點球蓋姆：拉近並只說「好好發揮這個能力吧」", talks(page) == ["好好發揮這個能力吧"] and info(page)["camT"]["z"] > 1.5, talks(page))
-    advance(page)
-    page.wait_for_function("World.station() === 'menu' && !World.info().egg", timeout=5000)
-    page.wait_for_timeout(300)
-    check("再點一下：回到主畫面，不會再拋紙條", not info(page)["noteFlying"] and not page.evaluate("!!document.getElementById('note-overlay')"))
+    x, y = center(page, ".wlakitu")
+    page.mouse.move(x, y); page.wait_for_timeout(300)
+    check("接到之後：游標停在球蓋姆身上，冒出「好好發揮這個能力吧」", talks(page) == ["好好發揮這個能力吧"], talks(page))
+    page.screenshot(path=f"{DOCS}/v113_hover_caught.png")
+    page.mouse.click(x, y); page.wait_for_timeout(800)
+    i4 = info(page)
+    check("接到之後點球蓋姆：沒有反應（不拉近、不再拋紙條）", not i4["egg"] and i4["camT"]["z"] < 1.1 and not i4["noteFlying"] and not page.evaluate("!!document.getElementById('note-overlay')"))
+    page.mouse.move(5, 5)
 
     # ================= 4. 秘技改為 ↑↑↓↓←→←→BA；慢走的圖示是龜殼 =================
     page.evaluate("localStorage.setItem('escape_skip_cutscenes', '1')")

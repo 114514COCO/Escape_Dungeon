@@ -177,9 +177,9 @@ def suite(page):
         if x["thw"] and x["thw"] not in firsts:
             firsts[x["thw"]] = x["t"]
     gaps = [firsts[i + 1] - firsts[i] for i in (1, 2, 3)] if sorted(firsts) == [1, 2, 3, 4] else None
-    check("結局：四個咚咚的間隔再縮短（每個 < 0.3 秒；上一版約 0.32 秒）", gaps and all(gp < 300 for gp in gaps), gaps)
+    check("結局：四個咚咚的間隔縮短（每個 < 0.3 秒；V1.10 約 0.32 秒，V1.13.1 約 0.23 秒）", gaps and all(gp < 300 for gp in gaps), gaps)
     durs = {d for x in S for d in x["dur"]}
-    check("結局：咚咚下墜更高速（0.08 秒落地）", durs == {"0.08s"}, durs)
+    check("結局：咚咚下墜高速（V1.13.1 稍微放緩為 0.12 秒落地）", durs == {"0.12s"}, durs)
     tr = page.evaluate("[window.__trail, window.__hard]")
     check("結局：咚咚下墜有拖影（每個 4 個殘影）", tr[0] >= 16, tr)
     check("結局：每一下地圖都劇烈快速震動（shake-hard），同時鏡頭震動", tr[1] >= 4 and any(x["amp"] > 1.5 for x in S if first and x["t"] >= first and x["t"] < first + 1000), tr)

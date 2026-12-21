@@ -162,7 +162,7 @@ def suite(page):
     gaps = [firsts[i + 1] - firsts[i] for i in (1, 2, 3)] if sorted(firsts) == [1, 2, 3, 4] else None
     check("結局：咚咚下墜間隔大幅縮短（每個 < 0.45 秒）", gaps and all(gp < 450 for gp in gaps), gaps)
     durs = {d for x in S for d in x["fast"]}
-    check("結局：咚咚下墜速度加快（V1.11：0.08 秒落地）", durs == {"0.08s"}, durs)
+    check("結局：咚咚下墜速度加快（V1.13.1：0.12 秒落地）", durs == {"0.12s"}, durs)
     feet = page.evaluate("""[...document.querySelectorAll('#board .piece')].filter((d) => !d.classList.contains('offstage')).map((d) => parseFloat(d.style.top))""")
     check("結局：崩塌後其餘角色都跌到地板上", feet and all(abs(f - 75.6) < 0.3 for f in feet), feet)
     page.screenshot(path=f"{SHOTS}/v19_ruins.png")

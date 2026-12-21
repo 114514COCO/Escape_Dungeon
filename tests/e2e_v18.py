@@ -188,7 +188,8 @@ def suite(page):
       const vis = [...document.querySelectorAll('#board .piece')].filter(p => !p.classList.contains('offstage')).map(p => { const r = p.querySelector('.sprite').getBoundingClientRect();
         const e = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return !!e && !!e.closest('.piece'); });
       return { minTop: Math.min(...tops), vis }; })()""")
-    check("結局：廢墟堆在地圖底部（不會堆到上半部）", heap["minTop"] > 40, heap["minTop"])
+    # V1.14.1：依你的要求改成「中間高、兩側低」的小丘，中間會堆到地圖中段，所以改成只檢查不會堆到地圖最上面
+    check("結局：廢墟堆在地上成小丘（不會堆到地圖最上面）", heap["minTop"] > 18, heap["minTop"])
     check("結局：崩塌下來的東西不會擋住角色（角色在最上層、看得到）", heap["vis"] and all(heap["vis"]), heap["vis"])
     page.screenshot(path=f"{SHOTS}/v18_ruins.png")
     page.wait_for_selector("#victory:not([hidden])", timeout=60000)

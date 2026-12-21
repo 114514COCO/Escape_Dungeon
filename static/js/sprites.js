@@ -55,5 +55,5 @@ const Sprites = (() => {
     Object.entries(map).forEach(([k, [g, n]]) => root.setProperty(k, `url("${url(g, n)}")`));
   }
 
-  return { load, url, img };
+  return { load, url, img, get data() { return data; } };   // data：給測試檢查有哪些圖
 })();
